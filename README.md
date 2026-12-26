@@ -16,6 +16,8 @@ go run . -wait 2s -countdown 1s
 
 Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
 
+L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du pseudo.
+
 Dans la salle d'attente, chaque joueur choisit un robot parmi 8. Un robot ne peut être pris qu'une fois.
 
 ## Organisation
@@ -42,3 +44,7 @@ Le client n'envoie que ses touches. Le serveur décide de tout le reste.
 Certaines règles et durées ont été relevées dans le projet de fan
 [Super-Bomberman-6-Unity](https://github.com/MauricioSuporte/Super-Bomberman-6-Unity).
 Aucun code ni aucune image n'en est repris.
+
+## Crédits
+
+Police : Press Start 2P, sous licence SIL Open Font License (`web/font/LICENSE.txt`).

@@ -1,34 +1,34 @@
 import { listen } from '/mini-framework/src/index.js';
 
-// Codes physiques des touches : KeyW/KeyA correspondent à Z/Q sur un clavier AZERTY.
+// On reconnaît la lettre tapée : ZQSD et WASD marchent, quelle que soit la disposition du clavier.
 const DIRS = {
-  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-  KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
+  arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right',
+  z: 'up', w: 'up', s: 'down', q: 'left', a: 'left', d: 'right',
 };
 
 export function listenKeys({ onDir, onBomb }) {
-  const held = []; // la dernière touche enfoncée gagne
+  const held = new Map(); // touche physique -> direction ; la dernière enfoncée gagne
   let last = '';
   const update = () => {
-    const d = held.length ? DIRS[held[held.length - 1]] : '';
+    const d = [...held.values()].pop() ?? '';
     if (d !== last) onDir(last = d);
   };
 
   listen('keydown', (e) => {
-    if (e.target.matches?.('input, button')) return; // on écrit dans le chat ou on active un bouton
-    if (DIRS[e.code]) {
+    if (e.target.matches?.('input') || e.ctrlKey || e.metaKey || e.altKey) return; // chat ou raccourci du navigateur
+    const dir = DIRS[e.key.toLowerCase()];
+    if (dir) {
       e.preventDefault();
-      if (!held.includes(e.code)) held.push(e.code);
+      if (!held.has(e.code)) held.set(e.code, dir);
       update();
-    } else if (e.code === 'Space') {
+    } else if (e.code === 'Space' && !e.target.matches?.('button')) {
       e.preventDefault();
       if (!e.repeat) onBomb();
     }
   });
   listen('keyup', (e) => {
-    const i = held.indexOf(e.code);
-    if (i >= 0) held.splice(i, 1);
+    held.delete(e.code);
     update();
   });
-  listen('blur', () => { held.length = 0; update(); }); // la fenêtre perd le focus
+  listen('blur', () => { held.clear(); update(); }); // la fenêtre perd le focus
 }

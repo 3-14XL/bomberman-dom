@@ -2,11 +2,24 @@
 // Chaque fonction reçoit l'état et renvoie des objets : aucune ne modifie la page.
 import { h, listen } from '/mini-framework/src/index.js';
 
+const Logo = () => h('h1', { class: 'logo' }, h('img', { src: 'img/logo.png', alt: 'Explode' }));
+
+// Illustration commune à l'accueil et au pseudo : « go » lance la plongée dans l'explosion.
+const Backdrop = (go) => h('div', { id: 'backdrop', class: go && 'go' },
+  h('div', { class: 'camera' }, h('div', { class: 'scene' })),
+  h('div', { class: 'shade' }),
+  h('div', { class: 'flash' }));
+
+const HomePage = ({ leaving }, { start }) => h('div', { id: 'home', class: leaving && 'go' },
+  Logo(),
+  h('p', { class: 'tagline' }, 'a Bomberman Project'),
+  h('button', { type: 'button', class: 'press', on: { click: start } }, 'Appuyez sur espace'));
+
 const NickPage = ({ error }, { join }) => h('form', {
   class: 'card',
   on: { submit: (event, form) => { event.preventDefault(); join(form.elements.nick.value); } },
 },
-h('h1', {}, 'explode'),
+Logo(),
 h('label', { for: 'nick' }, 'Ton pseudo'),
 h('input', { id: 'nick', name: 'nick', maxlength: 12, required: true, autocomplete: 'off', onMount: (el) => el.focus() }),
 h('button', {}, 'Rejoindre'),
@@ -18,6 +31,22 @@ const status = ({ phase, left }) => ({
 }[phase] ?? "En attente d'un autre joueur");
 
 const ROBOTS = ['Bélier', 'Cyclope', 'Chantier', 'Lames', 'Commando', 'Radar', 'Spectre', 'Pixie'];
+
+// Robot libre voisin dans la grille de 4 colonnes, en sautant ceux des autres joueurs.
+export function nextRobot(current, dir, taken) {
+  const n = ROBOTS.length;
+  const free = (i) => !taken.includes(i);
+  if (dir === 'left' || dir === 'right') {
+    const step = dir === 'right' ? 1 : n - 1;
+    let i = (current + step) % n;
+    while (!free(i) && i !== current) i = (i + step) % n;
+    return i;
+  }
+  // Haut ou bas : l'autre ligne, à la colonne libre la plus proche.
+  const column = current % 4;
+  const row = current < 4 ? [4, 5, 6, 7] : [0, 1, 2, 3];
+  return row.filter(free).sort((a, b) => Math.abs(a % 4 - column) - Math.abs(b % 4 - column))[0] ?? current;
+}
 
 // Le robot choisi marche sur place ; ceux des autres joueurs sont désactivés.
 const RobotPicker = ({ lobby, me }, { robot: choose }) => {
@@ -40,7 +69,8 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
   h('h2', {}, 'Choisis ton robot'),
   RobotPicker({ lobby, me }, actions),
   h('p', { class: 'status' }, status(lobby)),
-  h('p', { class: 'help' }, 'Flèches ou ZQSD pour bouger, Espace pour poser une bombe'));
+  h('p', { class: 'help' }, 'Flèches ou ZQSD : choisir son robot, puis se déplacer en jeu'),
+  h('p', { class: 'help' }, 'Espace : poser une bombe'));
 
 // #board n'a pas d'enfant ici : le framework n'y touche jamais, board.js s'en occupe.
 const GamePage = ({ nicks, robots, you, hud, end }, { boardReady, boardGone }) => h('div', { id: 'game' },
@@ -88,12 +118,17 @@ h('div', { class: 'log', role: 'log' }, chat.map(({ id, from, text }) => h('p', 
     on: { 'keydown.esc': (event, el) => el.blur() },
   }));
 
-const PAGES = { nick: NickPage, lobby: LobbyPage, game: GamePage, offline: OfflinePage };
+const PAGES = { home: HomePage, nick: NickPage, lobby: LobbyPage, game: GamePage, offline: OfflinePage };
 
 export const App = (state, actions) => [
+  (state.page === 'home' || state.page === 'nick') && Backdrop(state.leaving || state.page === 'nick'),
   h('main', { id: 'screen' }, [h('div', { key: state.page }, PAGES[state.page](state, actions))]),
   (state.page === 'lobby' || state.page === 'game') && Chat(state, actions),
 ];
+
+export function listenHomeKey(start) {
+  listen('keydown.space', start); // start ne fait rien hors de l'accueil
+}
 
 // Entrée donne le clavier au chat quand rien d'autre ne l'a.
 export function listenChatKeys() {

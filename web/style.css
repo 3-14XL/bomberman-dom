@@ -79,9 +79,47 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .safe .body, .hit .body { animation: blink .4s infinite; }
 .dead { visibility: hidden; transition: visibility 0s 1s; } /* laisse voir le dernier coup */
 
-.tag { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; background: #0a1218c0; padding: 0 5px; border-radius: 4px; }
+.tag { position: absolute; bottom: calc(116% + 5px); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; color: #fff; -webkit-text-stroke: 3px #0a1218; paint-order: stroke fill; background: var(--c); padding: 0 6px; border-radius: 4px; }
 
-#board > .fps { left: auto; top: 8px; right: 8px; padding: 3px 8px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 4px; z-index: 3; }
+#board > .fps { left: auto; right: 0; padding: 0 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 0 0 0 4px; z-index: 3; }
+
+/* Écran d'accueil. */
+@font-face { font-family: 'Press Start 2P'; src: url(font/press-start-2p.woff2) format('woff2'); font-display: swap; }
+
+#backdrop { position: fixed; inset: 0; overflow: hidden; background: #140c22; }
+#backdrop > div, .scene { position: absolute; inset: 0; }
+.camera { transform-origin: 50% 48%; }
+.scene { background: url(img/home.png) center / cover; transform-origin: 50% 48%; animation: breathe 9s infinite alternate ease-in-out; }
+.shade { background: #0b0814; opacity: 0; transition: opacity .5s .8s; }
+.flash { background: #fff6d8; opacity: 0; }
+.go .camera { animation: dive 1.4s both; }
+.go .shade { opacity: .6; }
+.go .flash { animation: flash 1.4s; }
+
+#backdrop ~ #screen { display: grid; place-items: center; min-height: calc(100vh - 24px); }
+#backdrop ~ #screen .card { animation: pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
+
+#home { position: fixed; inset: 0; text-align: center; font-family: 'Press Start 2P', monospace; text-shadow: 3px 0 #140c22, -3px 0 #140c22, 0 3px #140c22, 0 -3px #140c22, 3px 3px #140c22, -3px -3px #140c22, 3px -3px #140c22, -3px 3px #140c22, 0 6px #140c22; }
+.logo { margin: 0; }
+.logo img { display: block; width: 100%; }
+#home .logo { width: min(89vh, 92vw); margin: 3.5vh auto 0; animation: slam .55s cubic-bezier(.3, 1.6, .5, 1) both; }
+.tagline { margin: 1.6vh 0 0; font-size: clamp(11px, 2.3vh, 26px); color: #fff3c9; }
+.press { position: absolute; left: 50%; bottom: 5.5vh; width: max-content; max-width: 96vw; transform: translateX(-50%); padding: 14px 18px; background: none; border-radius: 8px; font: inherit; font-size: clamp(13px, 3vh, 32px); color: #ffe27a; text-shadow: inherit; animation: press 1.3s infinite; }
+
+#home.go .logo { animation: blast .8s ease-in both; }
+#home.go .tagline, #home.go .press { animation: none; opacity: 0; transition: opacity .2s; }
+
+@keyframes breathe { from { transform: scale(1.01); } to { transform: scale(1.05); } }
+@keyframes slam { from { transform: scale(2.4); opacity: 0; } }
+@keyframes press { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0; } }
+@keyframes blast { 25% { transform: scale(.88); opacity: 1; } 100% { transform: scale(3.2); opacity: 0; } }
+@keyframes dive { 6% { transform: translate(-8px, 5px); } 12% { transform: translate(8px, -5px); } 18% { transform: translate(-6px, -4px); } 24% { transform: scale(1); animation-timing-function: ease-in; } 57% { transform: scale(2.6); } 58% { transform: scale(1.5); animation-timing-function: ease-out; } 100% { transform: scale(1.2); } }
+@keyframes flash { 0%, 30% { opacity: 0; } 57% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #backdrop *, #home *, #backdrop ~ #screen .card { animation: none !important; transition: none !important; }
+}
 
 /* Choix du robot dans la salle d'attente. */
 .card.lobby { width: min(460px, 92vw); }

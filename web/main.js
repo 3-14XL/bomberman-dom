@@ -1,11 +1,12 @@
 // Relie le réseau, l'état global et le plateau.
 import { mount, createStore } from '/mini-framework/src/index.js';
-import { App, listenChatKeys } from './ui.js';
+import { App, listenChatKeys, listenHomeKey, nextRobot } from './ui.js';
 import { createBoard } from './board.js';
 import { listenKeys } from './input.js';
 
 const store = createStore({
-  page: 'nick', // nick, lobby, game ou offline
+  page: 'home', // home, nick, lobby, game ou offline
+  leaving: false, // transition entre l'accueil et le choix du pseudo
   error: '',
   lobby: null, // { phase, left, nicks, robots, max }
   me: '', // mon pseudo, une fois accepté par le serveur
@@ -24,7 +25,16 @@ let startInfo = null;
 let board = null;
 let nextChatId = 0;
 
+const TRANSITION = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 800; // ms, au pic de l'éclair
+
 const actions = {
+  start: () => {
+    if (store.get().page !== 'home' || store.get().leaving) return;
+    store.set({ leaving: true });
+    setTimeout(() => {
+      if (store.get().page === 'home') store.set({ page: 'nick', leaving: false });
+    }, TRANSITION);
+  },
   join: (nick) => { store.set({ error: '' }); send({ t: 'join', nick }); },
   chat: (text) => send({ t: 'chat', text }),
   robot: (n) => send({ t: 'robot', n }),
@@ -62,10 +72,26 @@ const handlers = {
 ws.onmessage = (e) => { const m = JSON.parse(e.data); handlers[m.t]?.(m); };
 ws.onclose = () => store.set({ page: 'offline' });
 
+// Au clavier, se déplacer dans la grille choisit directement le robot.
+function moveRobot(dir) {
+  const { lobby, me } = store.get();
+  const mine = lobby.nicks.indexOf(me);
+  const current = lobby.robots[mine];
+  const next = nextRobot(current, dir, lobby.robots.filter((_, i) => i !== mine));
+  if (next !== current) actions.robot(next);
+  // Si un bouton de la grille avait le focus, il suit la sélection.
+  const focused = document.activeElement?.closest('.robots');
+  if (focused) focused.children[next].focus();
+}
+
 listenKeys({
-  onDir: (d) => board && send({ t: 'dir', d }),
+  onDir: (d) => {
+    if (board) send({ t: 'dir', d });
+    else if (d && store.get().page === 'lobby') moveRobot(d);
+  },
   onBomb: () => board && send({ t: 'bomb' }),
 });
 
 listenChatKeys();
+listenHomeKey(actions.start);
 mount(document.getElementById('app'), (state) => App(state, actions), store);

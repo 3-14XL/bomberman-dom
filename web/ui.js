@@ -25,10 +25,38 @@ h('input', { id: 'nick', name: 'nick', maxlength: 12, required: true, autocomple
 h('button', {}, 'Rejoindre'),
 h('p', { class: 'error', role: 'alert' }, error));
 
-const status = ({ phase, left }) => ({
-  waiting: `Compte à rebours dans ${left} s si personne ne rejoint`,
-  countdown: `La partie commence dans ${left} s`,
+const status = ({ phase, left, nicks, size }) => ({
+  waiting: nicks.length === size
+    ? `Validez vos robots ! Sinon, compte à rebours dans ${left}\u00a0s`
+    : `Compte à rebours dans ${left}\u00a0s si personne ne rejoint`,
+  ready: 'Tout le monde est prêt !',
+  countdown: `La partie commence dans ${left}\u00a0s`,
 }[phase] ?? "En attente d'un autre joueur");
+
+// Le premier arrivé choisit la taille de la salle ; les autres patientent.
+export function viewOf({ page, lobby, me, editSize }) {
+  if (page !== 'lobby') return page;
+  const host = lobby.nicks[0] === me;
+  if (host && (!lobby.size || editSize)) return 'size';
+  return lobby.size ? 'lobby' : 'waitSize';
+}
+
+const SizePage = ({ lobby }, { size: choose }) => h('section', { class: 'card lobby' },
+  h('h1', {}, 'Combien de joueurs ?'),
+  h('div', { class: 'sizes', role: 'group', 'aria-label': 'Nombre de joueurs' }, [2, 3, 4].map((n) => h('button', {
+    key: n,
+    type: 'button',
+    disabled: n < lobby.nicks.length,
+    onMount: (el) => { if (n === (lobby.size || 4)) el.focus(); },
+    on: { click: () => choose(n) },
+  },
+  h('strong', {}, n),
+  h('span', { class: 'team' }, Array.from({ length: n }, (_, i) => h('span', { class: `portrait r${i}` }, h('span', { class: 'sheet' }))))))),
+  h('p', { class: 'help' }, 'Flèches ou ZQSD pour changer, Entrée ou Espace pour valider'));
+
+const WaitSizePage = ({ lobby }) => h('section', { class: 'card' },
+  h('h1', {}, 'Encore un instant'),
+  h('p', { class: 'status' }, `${lobby.nicks[0]} choisit le nombre de joueurs…`));
 
 const ROBOTS = ['Bélier', 'Cyclope', 'Chantier', 'Lames', 'Commando', 'Radar', 'Spectre', 'Pixie'];
 
@@ -50,28 +78,47 @@ export function nextRobot(current, dir, taken) {
 
 // Le robot choisi marche sur place ; ceux des autres joueurs sont désactivés.
 const RobotPicker = ({ lobby, me }, { robot: choose }) => {
-  const mine = lobby.robots[lobby.nicks.indexOf(me)];
+  const index = lobby.nicks.indexOf(me);
+  const mine = lobby.robots[index];
+  const locked = lobby.ready[index]; // choix validé : on ne change plus
   return h('div', { class: 'robots', role: 'group', 'aria-label': 'Choisis ton robot' }, ROBOTS.map((name, i) => h('button', {
     key: i,
     type: 'button',
     class: [`r${i}`, i === mine && 'mine walk'],
     'aria-pressed': String(i === mine),
-    disabled: i !== mine && lobby.robots.includes(i),
+    disabled: i !== mine && (locked || lobby.robots.includes(i)),
     on: { click: () => i !== mine && choose(i) },
   },
   h('span', { class: 'portrait' }, h('span', { class: 'sheet' })),
   name)));
 };
 
+const ReadyButton = ({ lobby, me }, actions) => {
+  const ready = lobby.ready[lobby.nicks.indexOf(me)];
+  return h('button', {
+    type: 'button',
+    class: ['validate', ready && 'done'],
+    'aria-pressed': String(ready),
+    on: { click: () => actions.ready(!ready) },
+  }, ready ? 'Robot validé ✓ (cliquer pour changer)' : 'Valider mon robot');
+};
+
 const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby' },
-  h('h1', {}, `${lobby.nicks.length} / ${lobby.max} joueurs`),
-  h('ul', {}, lobby.nicks.map((nick, i) => h('li', { key: nick, class: `r${lobby.robots[i]}` }, nick))),
+  h('h1', {}, `${lobby.nicks.length} / ${lobby.size} joueurs`),
+  h('ul', {}, lobby.nicks.map((nick, i) => h('li', { key: nick, class: `r${lobby.robots[i]}` }, nick,
+    h('span', { class: ['state', lobby.ready[i] && 'done'] }, lobby.ready[i] ? 'Prêt ✓' : 'choisit…')))),
+  lobby.nicks[0] === me && h('button', {
+    type: 'button', class: 'link', on: { click: actions.editSize },
+  }, 'Changer le nombre de joueurs'),
   h('h2', {}, 'Choisis ton robot'),
   RobotPicker({ lobby, me }, actions),
-  h('p', { class: 'status' }, status(lobby)),
+  ReadyButton({ lobby, me }, actions),
+  h('p', { class: 'status', role: 'status' }, status(lobby)),
   h('p', { class: 'help' }, 'Flèches ou ZQSD : choisir son robot, puis se déplacer en jeu'),
-  h('p', { class: 'help' }, 'Espace : poser une bombe'),
-  h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'));
+  h('p', { class: 'help' }, 'Espace : valider son robot, puis poser une bombe en jeu'),
+  h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'),
+  // Un nouvel élément à chaque seconde (key) relance l'animation du chiffre.
+  lobby.phase === 'ready' && h('div', { class: 'count' }, [h('span', { key: lobby.left }, lobby.left)]));
 
 const SKILLS = { k: ['kick-up', 'Coup de pied'], t: ['throw-up', 'Lancer de bombe'] };
 
@@ -124,11 +171,11 @@ h('div', { class: 'log', role: 'log' }, chat.map(({ id, from, text }) => h('p', 
     on: { 'keydown.esc': (event, el) => el.blur() },
   }));
 
-const PAGES = { home: HomePage, nick: NickPage, lobby: LobbyPage, game: GamePage, offline: OfflinePage };
+const PAGES = { home: HomePage, nick: NickPage, size: SizePage, waitSize: WaitSizePage, lobby: LobbyPage, game: GamePage, offline: OfflinePage };
 
 export const App = (state, actions) => [
   (state.page === 'home' || state.page === 'nick') && Backdrop(state.leaving || state.page === 'nick'),
-  h('main', { id: 'screen' }, [h('div', { key: state.page }, PAGES[state.page](state, actions))]),
+  h('main', { id: 'screen' }, [h('div', { key: viewOf(state) }, PAGES[viewOf(state)](state, actions))]),
   (state.page === 'lobby' || state.page === 'game') && Chat(state, actions),
 ];
 

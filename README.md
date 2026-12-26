@@ -18,7 +18,13 @@ Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
 
 L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du pseudo.
 
-Dans la salle d'attente, chaque joueur choisit un robot parmi 8. Un robot ne peut être pris qu'une fois.
+Le premier joueur choisit la taille de la salle (2, 3 ou 4). Ensuite, chaque joueur choisit un robot parmi 8 et le
+valide. Un robot ne peut être pris qu'une fois.
+
+La partie démarre de deux façons :
+
+- **Tous les robots sont validés** et la salle est complète : décompte de 3 s.
+- **Sinon, délais du sujet** : 20 s d'attente à partir de 2 joueurs, puis 10 s. À 4 joueurs, les 10 s démarrent aussitôt.
 
 Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
 
@@ -45,6 +51,7 @@ retombe aux pieds du lanceur.
 | `game/moves.go` | Coup de pied, lancer, étourdissement |
 | `game/game_test.go` | Tests des règles (`go test ./...`) |
 | `hub.go` | WebSocket, salle d'attente, chat, boucle à 30 ticks/s |
+| `hub_test.go` | Tests de la salle d'attente et des délais |
 | `web/main.js` | Relie réseau, écrans et plateau |
 | `web/ui.js` | Écrans, chat, HUD : **à réécrire avec le mini-framework** |
 | `web/board.js` | Plateau, interpolation à 60 fps, mesure des images |

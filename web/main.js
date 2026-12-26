@@ -1,6 +1,6 @@
 // Relie le réseau, l'état global et le plateau.
 import { mount, createStore } from '/mini-framework/src/index.js';
-import { App, listenChatKeys, listenHomeKey, nextRobot } from './ui.js';
+import { App, listenChatKeys, listenHomeKey, nextRobot, viewOf } from './ui.js';
 import { createBoard } from './board.js';
 import { listenKeys } from './input.js';
 
@@ -8,7 +8,8 @@ const store = createStore({
   page: 'home', // home, nick, lobby, game ou offline
   leaving: false, // transition entre l'accueil et le choix du pseudo
   error: '',
-  lobby: null, // { phase, left, nicks, robots, max }
+  lobby: null, // { phase, left, nicks, robots, ready, size }
+  editSize: false, // le premier joueur modifie la taille de la salle
   me: '', // mon pseudo, une fois accepté par le serveur
   nicks: [],
   robots: [], // robot de chaque joueur
@@ -39,6 +40,9 @@ const actions = {
   join: (nick) => { store.set({ error: '' }); send({ t: 'join', nick }); },
   chat: (text) => send({ t: 'chat', text }),
   robot: (n) => send({ t: 'robot', n }),
+  ready: (yes) => send({ t: 'ready', n: yes ? 1 : 0 }),
+  size: (n) => { send({ t: 'size', n }); store.set({ editSize: false }); },
+  editSize: () => store.set({ editSize: true }),
   boardReady: (el) => { board = createBoard(el, startInfo); },
   boardGone: () => { board?.destroy(); board = null; },
 };
@@ -57,7 +61,7 @@ const handlers = {
   lobby(m) { if (store.get().me) store.set({ page: 'lobby', lobby: m }); },
   start(m) {
     startInfo = m;
-    store.set({ page: 'game', nicks: m.nicks, robots: m.robots, you: m.you, end: '', hud: m.nicks.map(() => ''), skills: '' });
+    store.set({ page: 'game', editSize: false, nicks: m.nicks, robots: m.robots, you: m.you, end: '', hud: m.nicks.map(() => ''), skills: '' });
   },
   state(m) {
     if (!board) return;
@@ -78,6 +82,7 @@ ws.onclose = () => store.set({ page: 'offline' });
 function moveRobot(dir) {
   const { lobby, me } = store.get();
   const mine = lobby.nicks.indexOf(me);
+  if (lobby.ready[mine]) return; // robot validé
   const current = lobby.robots[mine];
   const next = nextRobot(current, dir, lobby.robots.filter((_, i) => i !== mine));
   if (next !== current) actions.robot(next);
@@ -86,12 +91,25 @@ function moveRobot(dir) {
   if (focused) focused.children[next].focus();
 }
 
+// Écran du nombre de joueurs : les flèches passent d'un bouton à l'autre.
+function moveFocus(dir) {
+  const buttons = [...document.querySelectorAll('.sizes button:enabled')];
+  const step = dir === 'right' || dir === 'down' ? 1 : -1;
+  const i = Math.max(0, buttons.indexOf(document.activeElement));
+  buttons[(i + step + buttons.length) % buttons.length]?.focus();
+}
+
 listenKeys({
   onDir: (d) => {
     if (board) send({ t: 'dir', d });
-    else if (d && store.get().page === 'lobby') moveRobot(d);
+    else if (d && viewOf(store.get()) === 'lobby') moveRobot(d);
+    else if (d && viewOf(store.get()) === 'size') moveFocus(d);
   },
-  onBomb: () => board && send({ t: 'bomb' }),
+  onBomb: () => {
+    if (board) return send({ t: 'bomb' });
+    const { lobby, me } = store.get();
+    if (viewOf(store.get()) === 'lobby') actions.ready(!lobby.ready[lobby.nicks.indexOf(me)]);
+  },
 });
 
 listenChatKeys();

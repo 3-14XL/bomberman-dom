@@ -29,10 +29,11 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 #game { width: min-content; }
 #hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-#hud > div { flex: 1 1 130px; min-width: 0; background: var(--panel); border-left: 5px solid var(--c); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
-#hud b { display: block; font-size: 14px; }
+#hud > div { flex: 1 1 130px; min-width: 0; overflow: hidden; background: var(--panel); border-radius: 6px; font-size: 12px; }
+/* En-tête à la couleur du robot, pseudo détouré avec la couleur du fond du bandeau. */
+#hud b { display: block; padding: 3px 8px; font-size: 14px; color: #fff; background: var(--c); -webkit-text-stroke: 3px var(--panel); paint-order: stroke fill; }
 .skill { position: relative; display: inline-block; width: 20px; height: 20px; margin: -2px 0 -4px 5px; }
- #hud span { white-space: pre-wrap; }
+ #hud span { display: block; padding: 3px 8px 5px; white-space: pre-wrap; }
 
 /* contain isole le plateau : ses changements ne recalculent pas le reste de la page. */
 #board { position: relative; overflow: hidden; background: #67a454 url(img/grass.png) 0 0 / calc(var(--t) * 2) auto; contain: strict; }
@@ -136,7 +137,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 @keyframes pop { from { transform: scale(.6); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #backdrop *, #home *, #backdrop ~ #screen .card { animation: none !important; transition: none !important; }
+  #backdrop *, #home *, #backdrop ~ #screen .card, .count span { animation: none !important; transition: none !important; }
 }
 
 /* Choix du robot dans la salle d'attente. */
@@ -147,6 +148,23 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .robots button:hover:enabled { border-color: var(--c); }
 .robots .mine { border-color: var(--c); background: #2b4150; }
 .robots button:disabled { opacity: .35; cursor: not-allowed; }
+.sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sizes button { display: grid; gap: 8px; align-content: start; padding: 14px 6px; background: #14212a; color: var(--ink); border: 2px solid #34495a; }
+.sizes button:hover:enabled, .sizes button:focus { border-color: #ffd23f; background: #2b4150; }
+.sizes button:disabled { opacity: .35; cursor: not-allowed; }
+.sizes strong { font: 32px 'Press Start 2P', monospace; color: #ffd23f; }
+.team { display: flex; flex-wrap: wrap; justify-content: center; }
+.team .portrait { width: 48px; margin: 0; }
+
+.validate.done { background: #2f9e62; color: #fff; }
+.link { justify-self: start; width: auto; padding: 2px 0; background: none; color: #9fd4ff; font-size: 14px; text-decoration: underline; }
+.state { float: right; color: #b7c4cc; font-size: 14px; }
+.state.done { color: #6fe09a; font-weight: 700; }
+
+/* Décompte 3, 2, 1. Il laisse passer les clics, pour pouvoir annuler. */
+.count { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: #0a121880; pointer-events: none; }
+.count span { font: min(30vh, 40vw) 'Press Start 2P', monospace; color: #ffd23f; text-shadow: 0 .06em #e2541f, 0 .1em #140c22; animation: count .9s cubic-bezier(.2, 1.4, .4, 1) both; }
+
 .portrait, .portrait .sheet { display: block; }
 .portrait { width: 64px; aspect-ratio: 1; margin: 0 auto 4px; overflow: hidden; }
 
@@ -159,6 +177,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 @keyframes debris { to { transform: translateX(-100%); } }
 @keyframes expire { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .2; } }
+@keyframes count { from { transform: scale(2.2); opacity: 0; } }
 @keyframes roll { to { rotate: 360deg; } }
 @keyframes alarm { from { opacity: 0; } to { opacity: .9; } }
 @keyframes swell { to { transform: scale(1.3); } }

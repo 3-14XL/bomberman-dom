@@ -16,6 +16,8 @@ go run . -wait 2s -countdown 1s
 
 Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
 
+Dans la salle d'attente, chaque joueur choisit un robot parmi 8. Un robot ne peut être pris qu'une fois.
+
 ## Organisation
 
 | Fichier | Rôle |

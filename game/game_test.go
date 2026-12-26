@@ -91,6 +91,30 @@ func TestFlameStopsAtFirstBlock(t *testing.T) {
 	}
 }
 
+func TestDebrisFlyAwayFromTheBomb(t *testing.T) {
+	want := map[string]cell{"up": {5, 4}, "down": {5, 6}, "left": {4, 5}, "right": {6, 5}}
+	g := arena()
+	for _, c := range want {
+		g.grid[c.y][c.x] = Block
+	}
+	g.explode(&Bomb{X: 5, Y: 5, rng: 1})
+	got := map[int]string{}
+	for _, ch := range g.Changes() {
+		got[ch.I] = ch.D
+	}
+	for dir, c := range want {
+		if got[c.y*W+c.x] != dir {
+			t.Fatalf("caisse %v : sens %q, attendu %q", c, got[c.y*W+c.x], dir)
+		}
+	}
+	steps(g, flameTicks)
+	for _, ch := range g.Changes() {
+		if ch.D != "" {
+			t.Fatal("le sens ne doit être envoyé qu'une fois")
+		}
+	}
+}
+
 func TestChainReaction(t *testing.T) {
 	g := arena()
 	g.Bombs = []*Bomb{{ID: 1, X: 5, Y: 5, rng: 2, Fuse: 1}, {ID: 2, X: 7, Y: 5, rng: 2, Fuse: 60}}

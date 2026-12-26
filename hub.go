@@ -15,6 +15,7 @@ import (
 const (
 	minPlayers = 2 // l'audit teste le délai de 20 s avec deux joueurs
 	maxPlayers = 4
+	robotCount = 8 // images web/img/player-0.png à player-7.png
 
 	endDelay  = 6 * time.Second
 	writeWait = 5 * time.Second
@@ -26,6 +27,7 @@ type client struct {
 	send     chan []byte
 	nick     string // vide tant que le joueur n'a pas rejoint
 	id       int    // numéro dans la partie en cours, -1 sinon
+	robot    int    // robot choisi, unique dans la salle
 	lastChat time.Time
 }
 
@@ -35,6 +37,7 @@ type message struct {
 	Nick string `json:"nick"`
 	Text string `json:"text"`
 	D    string `json:"d"`
+	N    int    `json:"n"`
 }
 
 // hub possède tout l'état. Seule la goroutine run y touche : aucun mutex nécessaire.
@@ -91,6 +94,8 @@ func (h *hub) handle(m message) {
 		}
 		c.lastChat = time.Now()
 		h.broadcast(map[string]any{"t": "chat", "from": c.nick, "text": text})
+	case "robot":
+		h.chooseRobot(c, m.N)
 	case "dir":
 		if h.phase == "playing" && c.id >= 0 {
 			h.game.SetDir(c.id, m.D)
@@ -128,9 +133,33 @@ func (h *hub) addPlayer(c *client, nick string) {
 	}
 
 	c.nick = nick
+	for c.robot = 0; h.robotTaken(c.robot); { // premier robot libre, modifiable ensuite
+		c.robot++
+	}
 	h.players = append(h.players, c)
 	h.sendTo(c, map[string]any{"t": "joined", "nick": nick})
 	h.refreshLobby()
+}
+
+// chooseRobot change le robot d'un joueur dans la salle d'attente. Un robot déjà pris est refusé.
+func (h *hub) chooseRobot(c *client, n int) {
+	waiting := h.phase != "playing" && h.phase != "ended"
+	if c.nick == "" || !waiting || n < 0 || n >= robotCount || h.robotTaken(n) {
+		return
+	}
+
+	c.robot = n
+	h.sendLobby()
+}
+
+func (h *hub) robotTaken(n int) bool {
+	for _, p := range h.players {
+		if p.robot == n {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (h *hub) remove(c *client) {
@@ -213,14 +242,13 @@ func (h *hub) start() {
 	h.phase = "playing"
 	h.game = game.New(len(h.players), time.Now().UnixNano())
 
-	nicks := []string{}
 	for i, p := range h.players {
 		p.id = i
-		nicks = append(nicks, p.nick)
 	}
+	nicks, robots := h.roster()
 	for _, p := range h.players {
 		h.sendTo(p, map[string]any{
-			"t": "start", "you": p.id, "nicks": nicks, "w": game.W, "h": game.H,
+			"t": "start", "you": p.id, "nicks": nicks, "robots": robots, "w": game.W, "h": game.H,
 			"rate": game.TickRate, "tiles": h.game.Tiles(),
 		})
 	}
@@ -237,12 +265,22 @@ func (h *hub) secondsLeft() int {
 func (h *hub) sendLobby() {
 	h.lastLeft = h.secondsLeft()
 
-	nicks := []string{}
+	nicks, robots := h.roster()
+	h.broadcast(map[string]any{
+		"t": "lobby", "phase": h.phase, "left": h.lastLeft,
+		"nicks": nicks, "robots": robots, "max": maxPlayers,
+	})
+}
+
+// roster renvoie les pseudos et les robots, dans l'ordre des joueurs.
+func (h *hub) roster() ([]string, []int) {
+	nicks, robots := []string{}, []int{}
 	for _, p := range h.players {
 		nicks = append(nicks, p.nick)
+		robots = append(robots, p.robot)
 	}
 
-	h.broadcast(map[string]any{"t": "lobby", "phase": h.phase, "left": h.lastLeft, "nicks": nicks, "max": maxPlayers})
+	return nicks, robots
 }
 
 func (h *hub) broadcast(v any) {

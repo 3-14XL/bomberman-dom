@@ -7,8 +7,10 @@ import { listenKeys } from './input.js';
 const store = createStore({
   page: 'nick', // nick, lobby, game ou offline
   error: '',
-  lobby: null, // { phase, left, nicks, max }
+  lobby: null, // { phase, left, nicks, robots, max }
+  me: '', // mon pseudo, une fois accepté par le serveur
   nicks: [],
+  robots: [], // robot de chaque joueur
   you: -1,
   hud: [], // une ligne de texte par joueur
   end: '', // message de fin de partie
@@ -18,7 +20,6 @@ const store = createStore({
 const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
 const send = (msg) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(msg));
 
-let joined = false;
 let startInfo = null;
 let board = null;
 let nextChatId = 0;
@@ -26,6 +27,7 @@ let nextChatId = 0;
 const actions = {
   join: (nick) => { store.set({ error: '' }); send({ t: 'join', nick }); },
   chat: (text) => send({ t: 'chat', text }),
+  robot: (n) => send({ t: 'robot', n }),
   boardReady: (el) => { board = createBoard(el, startInfo); },
   boardGone: () => { board?.destroy(); board = null; },
 };
@@ -36,15 +38,15 @@ const describe = (p) => (p.lives
 
 // Un message du serveur = une modification de l'état.
 const handlers = {
-  joined() { joined = true; },
+  joined(m) { store.set({ me: m.nick }); },
   error(m) { store.set({ error: m.text }); },
   chat({ from, text }) {
     store.set((s) => ({ chat: [...s.chat, { id: nextChatId++, from, text }].slice(-100) }));
   },
-  lobby(m) { if (joined) store.set({ page: 'lobby', lobby: m }); },
+  lobby(m) { if (store.get().me) store.set({ page: 'lobby', lobby: m }); },
   start(m) {
     startInfo = m;
-    store.set({ page: 'game', nicks: m.nicks, you: m.you, end: '', hud: m.nicks.map(() => '') });
+    store.set({ page: 'game', nicks: m.nicks, robots: m.robots, you: m.you, end: '', hud: m.nicks.map(() => '') });
   },
   state(m) {
     if (!board) return;

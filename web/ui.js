@@ -17,15 +17,34 @@ const status = ({ phase, left }) => ({
   countdown: `La partie commence dans ${left} s`,
 }[phase] ?? "En attente d'un autre joueur");
 
-const LobbyPage = ({ lobby }) => h('section', { class: 'card' },
+const ROBOTS = ['Bélier', 'Cyclope', 'Chantier', 'Lames', 'Commando', 'Radar', 'Spectre', 'Pixie'];
+
+// Le robot choisi marche sur place ; ceux des autres joueurs sont désactivés.
+const RobotPicker = ({ lobby, me }, { robot: choose }) => {
+  const mine = lobby.robots[lobby.nicks.indexOf(me)];
+  return h('div', { class: 'robots', role: 'group', 'aria-label': 'Choisis ton robot' }, ROBOTS.map((name, i) => h('button', {
+    key: i,
+    type: 'button',
+    class: [`r${i}`, i === mine && 'mine walk'],
+    'aria-pressed': String(i === mine),
+    disabled: i !== mine && lobby.robots.includes(i),
+    on: { click: () => i !== mine && choose(i) },
+  },
+  h('span', { class: 'portrait' }, h('span', { class: 'sheet' })),
+  name)));
+};
+
+const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby' },
   h('h1', {}, `${lobby.nicks.length} / ${lobby.max} joueurs`),
-  h('ul', {}, lobby.nicks.map((nick, i) => h('li', { key: nick, class: `c${i}` }, nick))),
+  h('ul', {}, lobby.nicks.map((nick, i) => h('li', { key: nick, class: `r${lobby.robots[i]}` }, nick))),
+  h('h2', {}, 'Choisis ton robot'),
+  RobotPicker({ lobby, me }, actions),
   h('p', { class: 'status' }, status(lobby)),
   h('p', { class: 'help' }, 'Flèches ou ZQSD pour bouger, Espace pour poser une bombe'));
 
 // #board n'a pas d'enfant ici : le framework n'y touche jamais, board.js s'en occupe.
-const GamePage = ({ nicks, you, hud, end }, { boardReady, boardGone }) => h('div', { id: 'game' },
-  h('div', { id: 'hud' }, nicks.map((nick, i) => h('div', { key: nick, class: `c${i}` },
+const GamePage = ({ nicks, robots, you, hud, end }, { boardReady, boardGone }) => h('div', { id: 'game' },
+  h('div', { id: 'hud' }, nicks.map((nick, i) => h('div', { key: nick, class: `r${robots[i]}` },
     h('b', {}, i === you ? `${nick} (toi)` : nick),
     h('span', {}, hud[i])))),
   h('div', {

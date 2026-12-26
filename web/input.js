@@ -15,7 +15,7 @@ export function listenKeys({ onDir, onBomb }) {
   };
 
   listen('keydown', (e) => {
-    if (e.target.matches?.('input')) return; // on écrit dans le chat
+    if (e.target.matches?.('input, button')) return; // on écrit dans le chat ou on active un bouton
     if (DIRS[e.code]) {
       e.preventDefault();
       if (!held.includes(e.code)) held.push(e.code);

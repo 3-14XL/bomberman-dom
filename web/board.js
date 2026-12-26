@@ -4,7 +4,7 @@ const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning'
 const DELAY = 2; // retard d'affichage, en ticks, qui absorbe les irrégularités du réseau
 
 // Chargées d'avance : sinon la première explosion s'afficherait en retard.
-const preload = ['flame', 'bomb', 'bomb-hot', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
+const preload = ['flame', 'bomb', 'bomb-hot', 'debris', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
   const img = new Image();
   img.src = `img/${name}.png`;
   return img;
@@ -12,7 +12,7 @@ const preload = ['flame', 'bomb', 'bomb-hot', 'item-bomb', 'item-range', 'item-s
 
 const div = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 
-export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
+export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
   const size = Math.max(24, Math.min(56, Math.floor(Math.min(innerWidth / w, (innerHeight - 110) / h))));
   root.style.setProperty('--t', `${size}px`);
   root.style.width = `${w * size}px`;
@@ -40,7 +40,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
   });
 
   const players = nicks.map((nick, i) => {
-    const n = div(`player p${i}${i === you ? ' me' : ''}`);
+    const n = div(`player r${robots[i]}${i === you ? ' me' : ''}`);
     const body = div('body');
     body.append(div('sheet')); // planche d'images du personnage, animée par le CSS
     const tag = div('tag');
@@ -67,9 +67,22 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
     buffer.push(state);
   }
 
+  // La caisse vole en débris dans le sens de la flamme, donc à l'opposé de la bombe.
+  // Une seule animation, dessinée vers la droite puis tournée ; elle se retire d'elle-même.
+  function blowUp(i, dir) {
+    const n = div(`debris to-${dir}`);
+    n.append(div('strip'));
+    placeIndex(n, i);
+    n.onanimationend = () => n.remove();
+    root.append(n);
+  }
+
   // Changements ponctuels : appliqués une fois, quand leur tick est affiché.
   function apply(s) {
-    for (const { i, t } of s.tiles) cells[i].className = `tile ${TILE_CLASS[t]}`;
+    for (const { i, t, d } of s.tiles) {
+      cells[i].className = `tile ${TILE_CLASS[t]}`;
+      if (d) blowUp(i, d);
+    }
 
     const now = new Set(s.flames);
     for (const i of burning) if (!now.has(i)) flames[i].classList.remove('on');
@@ -101,7 +114,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
       const view = players[p.id];
       if (p.lives < view.lives) view.hitUntil = s.tick + rate; // une vie perdue : pose « touché » pendant 1 s
       view.lives = p.lives;
-      const cls = `player p${p.id} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${s.tick < view.hitUntil ? ' hit' : ''}${p.lives ? '' : ' dead'}`;
+      const cls = `player r${robots[p.id]} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${s.tick < view.hitUntil ? ' hit' : ''}${p.lives ? '' : ' dead'}`;
       if (view.cls !== cls) view.n.className = view.cls = cls;
     }
   }

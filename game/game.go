@@ -77,6 +77,7 @@ type Game struct {
 	flames  map[cell]int // case -> tick de fin
 	burning map[cell]int
 	changed map[cell]bool
+	blown   map[cell]string // caisses touchées depuis le dernier Changes -> sens de la flamme
 	nextID  int
 	rnd     *rand.Rand
 }
@@ -88,7 +89,8 @@ var dirs = map[string]cell{"up": {0, -1}, "down": {0, 1}, "left": {-1, 0}, "righ
 func New(players int, seed int64) *Game {
 	g := &Game{
 		flames: map[cell]int{}, burning: map[cell]int{}, changed: map[cell]bool{},
-		rnd: rand.New(rand.NewSource(seed)),
+		blown: map[cell]string{},
+		rnd:   rand.New(rand.NewSource(seed)),
 	}
 	for y := 0; y < H; y++ {
 		for x := 0; x < W; x++ {
@@ -275,7 +277,8 @@ func (g *Game) stepBombs() {
 func (g *Game) explode(b *Bomb) {
 	end := g.Tick + flameTicks
 	g.flames[cell{b.X, b.Y}] = end
-	for _, d := range []cell{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
+	for _, name := range []string{"up", "down", "left", "right"} {
+		d := dirs[name]
 		for i := 1; i <= b.rng; i++ {
 			c := cell{b.X + d.x*i, b.Y + d.y*i}
 			t := g.grid[c.y][c.x]
@@ -286,6 +289,7 @@ func (g *Game) explode(b *Bomb) {
 			if t == Block {
 				g.set(c, Burning)
 				g.burning[c] = end
+				g.blown[c] = name
 				break
 			}
 			if t != Empty { // un bonus touché est détruit et arrête la flamme
@@ -340,15 +344,17 @@ func (g *Game) Tiles() string {
 type Change struct {
 	I int    `json:"i"` // index y*W+x
 	T string `json:"t"`
+	D string `json:"d,omitempty"` // sens dans lequel une caisse vole en débris
 }
 
 // Changes renvoie les cases modifiées depuis le dernier appel.
 func (g *Game) Changes() []Change {
 	out := []Change{}
 	for c := range g.changed {
-		out = append(out, Change{c.y*W + c.x, string(rune(g.grid[c.y][c.x]))})
+		out = append(out, Change{c.y*W + c.x, string(rune(g.grid[c.y][c.x])), g.blown[c]})
 	}
 	clear(g.changed)
+	clear(g.blown)
 	return out
 }
 

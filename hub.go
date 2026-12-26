@@ -1,0 +1,347 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"explode/game"
+
+	"github.com/gorilla/websocket"
+)
+
+const (
+	minPlayers = 2 // l'audit teste le délai de 20 s avec deux joueurs
+	maxPlayers = 4
+
+	endDelay  = 6 * time.Second
+	writeWait = 5 * time.Second
+	pongWait  = 30 * time.Second
+)
+
+type client struct {
+	conn     *websocket.Conn
+	send     chan []byte
+	nick     string // vide tant que le joueur n'a pas rejoint
+	id       int    // numéro dans la partie en cours, -1 sinon
+	lastChat time.Time
+}
+
+type message struct {
+	from *client
+	T    string `json:"t"`
+	Nick string `json:"nick"`
+	Text string `json:"text"`
+	D    string `json:"d"`
+}
+
+// hub possède tout l'état. Seule la goroutine run y touche : aucun mutex nécessaire.
+type hub struct {
+	join, leave     chan *client
+	in              chan message
+	wait, countdown time.Duration
+
+	clients  map[*client]bool
+	players  []*client // ordre d'arrivée
+	phase    string    // idle, waiting, countdown, playing, ended
+	deadline time.Time
+	lastLeft int
+	game     *game.Game
+}
+
+func newHub(wait, countdown time.Duration) *hub {
+	return &hub{
+		join: make(chan *client), leave: make(chan *client), in: make(chan message, 64),
+		wait: wait, countdown: countdown, clients: map[*client]bool{}, phase: "idle",
+	}
+}
+
+func (h *hub) run() {
+	tick := time.NewTicker(time.Second / game.TickRate)
+	defer tick.Stop()
+
+	for {
+		select {
+		case c := <-h.join:
+			h.clients[c] = true
+			h.sendLobby()
+		case c := <-h.leave:
+			h.remove(c)
+		case m := <-h.in:
+			if h.clients[m.from] {
+				h.handle(m)
+			}
+		case now := <-tick.C:
+			h.update(now)
+		}
+	}
+}
+
+func (h *hub) handle(m message) {
+	c := m.from
+	switch m.T {
+	case "join":
+		h.addPlayer(c, m.Nick)
+	case "chat":
+		text := clean(m.Text, 200)
+		if c.nick == "" || text == "" || time.Since(c.lastChat) < 300*time.Millisecond {
+			return
+		}
+		c.lastChat = time.Now()
+		h.broadcast(map[string]any{"t": "chat", "from": c.nick, "text": text})
+	case "dir":
+		if h.phase == "playing" && c.id >= 0 {
+			h.game.SetDir(c.id, m.D)
+		}
+	case "bomb":
+		if h.phase == "playing" && c.id >= 0 {
+			h.game.WantBomb(c.id)
+		}
+	}
+}
+
+func (h *hub) addPlayer(c *client, nick string) {
+	nick = clean(nick, 12)
+	reason := ""
+	switch {
+	case c.nick != "":
+		return
+	case nick == "":
+		reason = "Choisis un pseudo."
+	case h.phase == "playing" || h.phase == "ended":
+		reason = "Une partie est en cours, réessaie dans un instant."
+	case len(h.players) >= maxPlayers:
+		reason = "La salle est pleine."
+	}
+
+	for _, p := range h.players {
+		if strings.EqualFold(p.nick, nick) {
+			reason = "Ce pseudo est déjà pris."
+		}
+	}
+
+	if reason != "" {
+		h.sendTo(c, map[string]any{"t": "error", "text": reason})
+		return
+	}
+
+	c.nick = nick
+	h.players = append(h.players, c)
+	h.sendTo(c, map[string]any{"t": "joined", "nick": nick})
+	h.refreshLobby()
+}
+
+func (h *hub) remove(c *client) {
+	if !h.clients[c] {
+		return
+	}
+
+	delete(h.clients, c)
+	close(c.send)
+
+	for i, p := range h.players {
+		if p == c {
+			h.players = append(h.players[:i], h.players[i+1:]...)
+			break
+		}
+	}
+
+	if h.phase == "playing" && c.id >= 0 {
+		h.game.Kill(c.id)
+	}
+	if h.phase != "playing" && h.phase != "ended" {
+		h.refreshLobby()
+	}
+}
+
+// refreshLobby choisit la phase d'attente selon le nombre de joueurs.
+func (h *hub) refreshLobby() {
+	n := len(h.players)
+	switch {
+	case n < minPlayers:
+		h.phase = "idle"
+	case n == maxPlayers && h.phase != "countdown":
+		h.setTimer("countdown", h.countdown)
+	case h.phase == "idle":
+		h.setTimer("waiting", h.wait)
+	}
+
+	h.sendLobby()
+}
+
+func (h *hub) setTimer(phase string, d time.Duration) {
+	h.phase, h.deadline = phase, time.Now().Add(d)
+}
+
+func (h *hub) update(now time.Time) {
+	expired := !now.Before(h.deadline)
+	switch h.phase {
+	case "waiting", "countdown":
+		if expired && h.phase == "waiting" {
+			h.setTimer("countdown", h.countdown)
+		} else if expired {
+			h.start()
+			return
+		}
+		if left := h.secondsLeft(); left != h.lastLeft {
+			h.sendLobby()
+		}
+	case "playing":
+		h.game.Step()
+		h.broadcast(map[string]any{
+			"t": "state", "tick": h.game.Tick, "players": h.game.Players,
+			"bombs": orEmpty(h.game.Bombs), "flames": h.game.Flames(), "tiles": h.game.Changes(),
+		})
+		if over, winner := h.game.Over(); over {
+			h.broadcast(map[string]any{"t": "end", "winner": winner})
+			h.setTimer("ended", endDelay)
+		}
+	case "ended":
+		if expired {
+			h.phase, h.game = "idle", nil
+			for _, p := range h.players {
+				p.id = -1
+			}
+			h.refreshLobby()
+		}
+	}
+}
+
+func (h *hub) start() {
+	h.phase = "playing"
+	h.game = game.New(len(h.players), time.Now().UnixNano())
+
+	nicks := []string{}
+	for i, p := range h.players {
+		p.id = i
+		nicks = append(nicks, p.nick)
+	}
+	for _, p := range h.players {
+		h.sendTo(p, map[string]any{
+			"t": "start", "you": p.id, "nicks": nicks, "w": game.W, "h": game.H,
+			"rate": game.TickRate, "tiles": h.game.Tiles(),
+		})
+	}
+}
+
+func (h *hub) secondsLeft() int {
+	if h.phase != "waiting" && h.phase != "countdown" {
+		return 0
+	}
+
+	return int((time.Until(h.deadline) + time.Second - 1) / time.Second)
+}
+
+func (h *hub) sendLobby() {
+	h.lastLeft = h.secondsLeft()
+
+	nicks := []string{}
+	for _, p := range h.players {
+		nicks = append(nicks, p.nick)
+	}
+
+	h.broadcast(map[string]any{"t": "lobby", "phase": h.phase, "left": h.lastLeft, "nicks": nicks, "max": maxPlayers})
+}
+
+func (h *hub) broadcast(v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		log.Println("json:", err)
+		return
+	}
+
+	for c := range h.clients {
+		h.push(c, data)
+	}
+}
+
+func (h *hub) sendTo(c *client, v any) {
+	if data, err := json.Marshal(v); err == nil {
+		h.push(c, data)
+	}
+}
+
+// push n'attend jamais : un client trop lent est déconnecté plutôt que de ralentir la partie.
+func (h *hub) push(c *client, data []byte) {
+	select {
+	case c.send <- data:
+	default:
+		c.conn.Close() // readLoop se terminera et appellera leave
+	}
+}
+
+func orEmpty(b []*game.Bomb) []*game.Bomb {
+	if b == nil {
+		return []*game.Bomb{}
+	}
+
+	return b
+}
+
+func clean(s string, max int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > max {
+		r = r[:max]
+	}
+
+	return string(r)
+}
+
+// Par défaut, gorilla refuse les connexions venant d'un autre site.
+var upgrader = websocket.Upgrader{}
+
+func (h *hub) serveWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+
+	c := &client{conn: conn, send: make(chan []byte, 128), id: -1}
+	h.join <- c
+	go c.writeLoop()
+	c.readLoop(h)
+}
+
+func (c *client) readLoop(h *hub) {
+	defer func() { h.leave <- c; c.conn.Close() }()
+
+	c.conn.SetReadLimit(2048)
+	c.conn.SetReadDeadline(time.Now().Add(pongWait))
+	c.conn.SetPongHandler(func(string) error { return c.conn.SetReadDeadline(time.Now().Add(pongWait)) })
+	for {
+		_, data, err := c.conn.ReadMessage()
+		if err != nil {
+			return
+		}
+
+		var m message
+		if json.Unmarshal(data, &m) == nil {
+			m.from = c
+			h.in <- m
+		}
+	}
+}
+
+func (c *client) writeLoop() {
+	ping := time.NewTicker(pongWait / 3)
+	defer func() { ping.Stop(); c.conn.Close() }()
+
+	for {
+		kind, data := websocket.PingMessage, []byte(nil)
+		select {
+		case d, ok := <-c.send:
+			if !ok {
+				return
+			}
+			kind, data = websocket.TextMessage, d
+		case <-ping.C:
+		}
+
+		c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+		if c.conn.WriteMessage(kind, data) != nil {
+			return
+		}
+	}
+}

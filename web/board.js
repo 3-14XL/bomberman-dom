@@ -1,0 +1,122 @@
+// Plateau de jeu : seul endroit qui touche au DOM à chaque image.
+// Volontairement hors du mini-framework : pas de diff à 60 fps, juste des transform.
+const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning', b: 'item bomb-up', f: 'item range-up', s: 'item speed-up' };
+const DELAY = 2; // retard d'affichage, en ticks, qui absorbe les irrégularités du réseau
+
+const div = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
+
+export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
+  const size = Math.max(24, Math.min(56, Math.floor(Math.min(innerWidth / w, (innerHeight - 110) / h))));
+  root.style.setProperty('--t', `${size}px`);
+  root.style.width = `${w * size}px`;
+  root.style.height = `${h * size}px`;
+
+  // Seuls les joueurs bougent : eux seuls ont leur propre calque (will-change dans le CSS).
+  const move = (node, x, y) => { node.style.transform = `translate(${x * size}px, ${y * size}px)`; };
+
+  // Le reste est posé une fois avec left/top et partage le calque du plateau.
+  const put = (node, x, y) => { node.style.left = `${x * size}px`; node.style.top = `${y * size}px`; };
+  const placeIndex = (node, i) => put(node, i % w, Math.floor(i / w));
+
+  const cells = [...tiles].map((t, i) => {
+    const n = div(`tile ${TILE_CLASS[t]}`);
+    placeIndex(n, i);
+    root.append(n);
+    return n;
+  });
+
+  const flames = cells.map((_, i) => { // créées une fois, puis montrées ou cachées
+    const n = div('flame');
+    placeIndex(n, i);
+    root.append(n);
+    return n;
+  });
+
+  const players = nicks.map((nick, i) => {
+    const n = div(`player p${i}${i === you ? ' me' : ''}`);
+    const body = div('body');
+    const tag = div('tag');
+    tag.textContent = nick;
+    n.append(body, tag);
+    root.append(n);
+    return { n, cls: '' };
+  });
+
+  const bombs = new Map();
+  let burning = new Set();
+
+  const fps = div('fps');
+  fps.textContent = 'FPS: …';
+  root.append(fps);
+
+  const buffer = [];
+  let offset = Infinity; // écart horloge locale / horloge serveur
+  const tickMs = 1000 / rate;
+
+  function push(state) {
+    offset = Math.min(offset, performance.now() - state.tick * tickMs);
+    buffer.push(state);
+  }
+
+  // Changements ponctuels : appliqués une fois, quand leur tick est affiché.
+  function apply(s) {
+    for (const { i, t } of s.tiles) cells[i].className = `tile ${TILE_CLASS[t]}`;
+
+    const now = new Set(s.flames);
+    for (const i of burning) if (!now.has(i)) flames[i].classList.remove('on');
+    for (const i of now) if (!burning.has(i)) flames[i].classList.add('on');
+    burning = now;
+
+    const alive = new Set();
+    for (const b of s.bombs) {
+      alive.add(b.id);
+      if (bombs.has(b.id)) continue;
+      const n = div('bomb');
+      put(n, b.x, b.y);
+      root.append(n);
+      bombs.set(b.id, n);
+    }
+    for (const [id, n] of bombs) if (!alive.has(id)) { n.remove(); bombs.delete(id); }
+
+    for (const p of s.players) {
+      const cls = `player p${p.id} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${p.lives ? '' : ' dead'}`;
+      const view = players[p.id];
+      if (view.cls !== cls) view.n.className = view.cls = cls;
+    }
+  }
+
+  let raf = 0;
+  let prev = null;
+  let frames = 0, since = performance.now();
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    measure(now);
+    const t = (now - offset) / tickMs - DELAY;
+    while (buffer.length && buffer[0].tick <= t) apply(prev = buffer.shift());
+    if (!prev) {
+      if (buffer.length) prev = buffer[0];
+      else return;
+    }
+    const next = buffer[0] ?? prev;
+    const span = next.tick - prev.tick;
+    const k = span > 0 ? Math.min(1, Math.max(0, (t - prev.tick) / span)) : 0;
+    prev.players.forEach((a, i) => {
+      if (!a.lives) return;
+      const b = next.players[i];
+      move(players[i].n, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
+    });
+  }
+
+  // Nombre d'images réellement affichées pendant la dernière seconde.
+  function measure(now) {
+    frames++;
+    if (now - since < 1000) return;
+    fps.textContent = `FPS: ${Math.round(frames * 1000 / (now - since))}`;
+    frames = 0;
+    since = now;
+  }
+
+  raf = requestAnimationFrame(frame);
+  return { push, destroy() { cancelAnimationFrame(raf); root.replaceChildren(); } };
+}

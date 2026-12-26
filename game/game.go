@@ -1,0 +1,391 @@
+// Package game contient toutes les règles de la partie.
+// Il ne connaît ni le réseau ni l'affichage : on l'avance avec Step et on lit son état.
+package game
+
+import (
+	"math"
+	"math/rand"
+)
+
+const (
+	W, H     = 15, 13
+	TickRate = 30
+	dt       = 1.0 / TickRate
+
+	StartLives = 3
+	MaxBombs   = 9
+	MaxRange   = 9
+
+	BaseSpeed = 3.5 // cases par seconde
+	SpeedStep = 0.5
+	MaxSpeed  = 7.5
+
+	fuseTicks   = 69 // 2,3 s
+	flameTicks  = 15 // 0,5 s
+	chainTicks  = 3  // 0,1 s entre deux bombes d'une chaîne
+	invulnTicks = 90 // 3 s après un coup
+
+	blockChance = 0.75
+	dropChance  = 0.35
+)
+
+// Une case est représentée par un caractère, envoyé tel quel au client.
+const (
+	Empty   = '.'
+	Wall    = '#'
+	Block   = 'x'
+	Burning = '*' // bloc en train de brûler, encore solide
+	ItemB   = 'b' // +1 bombe
+	ItemF   = 'f' // +1 portée
+	ItemS   = 's' // + vitesse
+)
+
+type Player struct {
+	ID     int     `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Dir    string  `json:"dir"` // dernière direction regardée
+	Moving bool    `json:"mv"`
+	Lives  int     `json:"lives"`
+	Bombs  int     `json:"bombs"`
+	Range  int     `json:"range"`
+	Speed  float64 `json:"speed"`
+	Safe   bool    `json:"safe"` // invulnérable
+
+	input    string
+	wantBomb bool
+	invuln   int
+}
+
+type Bomb struct {
+	ID    int `json:"id"`
+	X     int `json:"x"`
+	Y     int `json:"y"`
+	owner int
+	rng   int
+	fuse  int
+}
+
+type cell struct{ x, y int }
+
+type Game struct {
+	Tick    int
+	Players []*Player
+	Bombs   []*Bomb
+
+	grid    [H][W]byte
+	flames  map[cell]int // case -> tick de fin
+	burning map[cell]int
+	changed map[cell]bool
+	nextID  int
+	rnd     *rand.Rand
+}
+
+var starts = []cell{{1, 1}, {W - 2, H - 2}, {W - 2, 1}, {1, H - 2}}
+
+var dirs = map[string]cell{"up": {0, -1}, "down": {0, 1}, "left": {-1, 0}, "right": {1, 0}}
+
+func New(players int, seed int64) *Game {
+	g := &Game{
+		flames: map[cell]int{}, burning: map[cell]int{}, changed: map[cell]bool{},
+		rnd: rand.New(rand.NewSource(seed)),
+	}
+	for y := 0; y < H; y++ {
+		for x := 0; x < W; x++ {
+			switch {
+			case x == 0 || y == 0 || x == W-1 || y == H-1 || (x%2 == 0 && y%2 == 0):
+				g.grid[y][x] = Wall
+			case !nearStart(x, y) && g.rnd.Float64() < blockChance:
+				g.grid[y][x] = Block
+			default:
+				g.grid[y][x] = Empty
+			}
+		}
+	}
+	for i := 0; i < players && i < len(starts); i++ {
+		g.Players = append(g.Players, &Player{
+			ID: i, X: float64(starts[i].x), Y: float64(starts[i].y), Dir: "down",
+			Lives: StartLives, Bombs: 1, Range: 1, Speed: BaseSpeed,
+		})
+	}
+	return g
+}
+
+// Chaque coin garde deux cases libres dans chaque sens : de quoi fuir sa première bombe.
+func nearStart(x, y int) bool {
+	for _, s := range starts {
+		if abs(x-s.x)+abs(y-s.y) <= 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// SetDir enregistre la touche tenue ("" pour l'arrêt). Les valeurs inconnues sont ignorées.
+func (g *Game) SetDir(id int, d string) {
+	if _, ok := dirs[d]; ok || d == "" {
+		g.Players[id].input = d
+	}
+}
+
+func (g *Game) WantBomb(id int) { g.Players[id].wantBomb = true }
+
+func (g *Game) Kill(id int) { g.Players[id].Lives = 0 }
+
+// Step avance la partie d'un tick.
+func (g *Game) Step() {
+	g.Tick++
+	g.expire()
+	for _, p := range g.Players {
+		if p.Lives > 0 {
+			g.move(p)
+			g.pickup(p)
+			if p.wantBomb {
+				g.placeBomb(p)
+			}
+		}
+		p.wantBomb = false
+	}
+	g.stepBombs()
+	g.damage()
+}
+
+func (g *Game) expire() {
+	for c, end := range g.flames {
+		if g.Tick >= end {
+			delete(g.flames, c)
+		}
+	}
+	for c, end := range g.burning {
+		if g.Tick >= end {
+			delete(g.burning, c)
+			t := byte(Empty)
+			if g.rnd.Float64() < dropChance {
+				t = "bfs"[g.rnd.Intn(3)]
+			}
+			g.set(c, t)
+		}
+	}
+}
+
+// move garde un invariant simple : au plus un des deux axes est décalé du centre d'une case.
+// Pour tourner, on recentre d'abord l'autre axe. C'est l'aide au virage du jeu d'origine.
+func (g *Game) move(p *Player) {
+	d, ok := dirs[p.input]
+	p.Moving = ok
+	if !ok {
+		return
+	}
+	p.Dir = p.input
+	along, across := &p.X, &p.Y
+	step := d.x
+	at := func(a, b int) cell { return cell{a, b} }
+	if d.y != 0 {
+		along, across = &p.Y, &p.X
+		step = d.y
+		at = func(a, b int) cell { return cell{b, a} }
+	}
+	here := round(*along)
+	lane := round(*across)
+	off := *across - float64(lane)
+
+	if g.solid(at(here+step, lane)) && math.Abs(off) > 1e-6 {
+		// Le couloir le plus proche est bouché : l'autre est peut-être ouvert.
+		if other := lane + sign(off); !g.solid(at(here, other)) && !g.solid(at(here+step, other)) {
+			lane = other
+		}
+	}
+
+	budget := p.Speed * dt
+	gap := float64(lane) - *across
+	if math.Abs(gap) > budget {
+		*across += math.Copysign(budget, gap)
+		return
+	}
+	*across = float64(lane)
+	budget -= math.Abs(gap)
+
+	next := *along + float64(step)*budget
+	if g.solid(at(here+step, lane)) {
+		// Bloqué : on peut au mieux rejoindre le centre de la case actuelle.
+		if (float64(here)-*along)*float64(step) <= 0 {
+			return
+		}
+		if (next-float64(here))*float64(step) > 0 {
+			next = float64(here)
+		}
+	}
+	*along = next
+}
+
+func (g *Game) solid(c cell) bool {
+	switch g.grid[c.y][c.x] {
+	case Wall, Block, Burning:
+		return true
+	}
+	return g.bombAt(c) != nil
+}
+
+func (g *Game) pickup(p *Player) {
+	c := p.cell()
+	switch g.grid[c.y][c.x] {
+	case ItemB:
+		p.Bombs = min(p.Bombs+1, MaxBombs)
+	case ItemF:
+		p.Range = min(p.Range+1, MaxRange)
+	case ItemS:
+		p.Speed = min(p.Speed+SpeedStep, MaxSpeed)
+	default:
+		return
+	}
+	g.set(c, Empty)
+}
+
+func (g *Game) placeBomb(p *Player) {
+	c, placed := p.cell(), 0
+	for _, b := range g.Bombs {
+		if b.owner == p.ID {
+			placed++
+		}
+	}
+	if placed >= p.Bombs || g.bombAt(c) != nil {
+		return
+	}
+	g.nextID++
+	g.Bombs = append(g.Bombs, &Bomb{ID: g.nextID, X: c.x, Y: c.y, owner: p.ID, rng: p.Range, fuse: fuseTicks})
+}
+
+func (g *Game) stepBombs() {
+	var due []*Bomb
+	kept := g.Bombs[:0:0]
+	for _, b := range g.Bombs {
+		b.fuse--
+		if b.fuse <= 0 {
+			due = append(due, b)
+		} else {
+			kept = append(kept, b)
+		}
+	}
+	g.Bombs = kept
+	for _, b := range due {
+		g.explode(b)
+	}
+}
+
+func (g *Game) explode(b *Bomb) {
+	end := g.Tick + flameTicks
+	g.flames[cell{b.X, b.Y}] = end
+	for _, d := range []cell{{0, -1}, {0, 1}, {-1, 0}, {1, 0}} {
+		for i := 1; i <= b.rng; i++ {
+			c := cell{b.X + d.x*i, b.Y + d.y*i}
+			t := g.grid[c.y][c.x]
+			if t == Wall || t == Burning {
+				break
+			}
+			g.flames[c] = end
+			if t == Block {
+				g.set(c, Burning)
+				g.burning[c] = end
+				break
+			}
+			if t != Empty { // un bonus touché est détruit et arrête la flamme
+				g.set(c, Empty)
+				break
+			}
+			if o := g.bombAt(c); o != nil { // réaction en chaîne
+				o.fuse = min(o.fuse, chainTicks)
+				break
+			}
+		}
+	}
+}
+
+func (g *Game) damage() {
+	for _, p := range g.Players {
+		if p.invuln > 0 {
+			p.invuln--
+		}
+		if _, hit := g.flames[p.cell()]; hit && p.Lives > 0 && p.invuln == 0 {
+			p.Lives--
+			p.invuln = invulnTicks
+		}
+		p.Safe = p.invuln > 0
+	}
+}
+
+// Over indique si la partie est finie, et l'id du gagnant (-1 pour une égalité).
+func (g *Game) Over() (bool, int) {
+	alive, winner := 0, -1
+	for _, p := range g.Players {
+		if p.Lives > 0 {
+			alive++
+			winner = p.ID
+		}
+	}
+	if alive > 1 {
+		return false, -1
+	}
+	return true, winner
+}
+
+// Tiles renvoie la carte complète, ligne par ligne.
+func (g *Game) Tiles() string {
+	s := make([]byte, 0, W*H)
+	for y := range g.grid {
+		s = append(s, g.grid[y][:]...)
+	}
+	return string(s)
+}
+
+type Change struct {
+	I int    `json:"i"` // index y*W+x
+	T string `json:"t"`
+}
+
+// Changes renvoie les cases modifiées depuis le dernier appel.
+func (g *Game) Changes() []Change {
+	out := []Change{}
+	for c := range g.changed {
+		out = append(out, Change{c.y*W + c.x, string(rune(g.grid[c.y][c.x]))})
+	}
+	clear(g.changed)
+	return out
+}
+
+// Flames renvoie les index des cases en feu.
+func (g *Game) Flames() []int {
+	out := []int{}
+	for c := range g.flames {
+		out = append(out, c.y*W+c.x)
+	}
+	return out
+}
+
+func (g *Game) set(c cell, t byte) { g.grid[c.y][c.x] = t; g.changed[c] = true }
+
+func (g *Game) bombAt(c cell) *Bomb {
+	for _, b := range g.Bombs {
+		if b.X == c.x && b.Y == c.y {
+			return b
+		}
+	}
+	return nil
+}
+
+func (p *Player) cell() cell { return cell{round(p.X), round(p.Y)} }
+
+func round(f float64) int { return int(math.Round(f)) }
+
+func sign(f float64) int {
+	if f < 0 {
+		return -1
+	}
+	return 1
+}
+
+func abs(a int) int {
+	if a < 0 {
+		return -a
+	}
+	return a
+}

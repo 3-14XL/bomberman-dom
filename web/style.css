@@ -1,0 +1,72 @@
+:root { --c0: #ff7a59; --c1: #45b8ff; --c2: #ffd23f; --c3: #c58bff; --ink: #f3f0e6; --panel: #20303a; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; background: #14212a; color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
+#app { display: flex; gap: 16px; justify-content: center; align-items: flex-start; padding: 12px; flex-wrap: wrap; }
+#screen { position: relative; }
+
+h1 { margin: 0 0 12px; font-size: 26px; }
+h2 { margin: 0 0 8px; font-size: 16px; }
+
+input, button { font: inherit; padding: 10px 12px; border-radius: 6px; border: 1px solid #49606e; background: #14212a; color: inherit; width: 100%; }
+button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; cursor: pointer; }
+:focus-visible { outline: 3px solid #45b8ff; outline-offset: 1px; }
+
+.card { background: var(--panel); padding: 24px; border-radius: 10px; width: min(380px, 92vw); display: grid; gap: 10px; }
+.card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.card li { padding: 6px 10px; background: #14212a; border-radius: 6px; }
+.card li::before { content: ''; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--c); margin-right: 8px; }
+
+.status { font-weight: 700; margin: 4px 0; } .help { margin: 0; color: #b7c4cc; font-size: 14px; }
+.error { color: #ff9c85; margin: 0; min-height: 1.4em; }
+.c0, .p0 { --c: var(--c0); } .c1, .p1 { --c: var(--c1); } .c2, .p2 { --c: var(--c2); } .c3, .p3 { --c: var(--c3); }
+#chat { width: 250px; background: var(--panel); border-radius: 10px; padding: 12px; }
+#chat .log { height: 260px; overflow-y: auto; margin-bottom: 8px; overflow-wrap: anywhere; font-size: 14px; }
+#chat p { margin: 0 0 4px; }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #0a1218b0; z-index: 5; }
+
+#game { width: min-content; }
+#hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+#hud > div { flex: 1 1 130px; min-width: 0; background: var(--panel); border-left: 5px solid var(--c); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+#hud b { display: block; font-size: 14px; } #hud span { white-space: pre-wrap; }
+
+/* contain isole le plateau : ses changements ne recalculent pas le reste de la page. */
+#board { position: relative; overflow: hidden; background: #6fae5c; contain: strict; }
+#board > div { position: absolute; left: 0; top: 0; }
+
+.tile, .flame, .bomb, .player { width: var(--t); height: var(--t); }
+.wall { background: #56636e; box-shadow: inset 0 4px #7d8b96, inset 0 -5px #3b464f; }
+
+.block { background: #b9824a; box-shadow: inset 0 0 0 3px #8a5a2c, inset 0 -8px #a06c38; }
+.block.burning { background: #5c3a1c; }
+
+.item::before { position: absolute; inset: 12%; display: grid; place-items: center; background: #fffbe8; color: #222; border-radius: 22%; box-shadow: 0 3px #0004; font-size: calc(var(--t) * .5); line-height: 1; }
+
+.bomb-up::before { content: '●'; } .range-up::before { content: '✚'; color: #d43c10; } .speed-up::before { content: '»'; color: #1667c9; }
+.bomb::before { content: ''; position: absolute; inset: 12%; border-radius: 50%; background: radial-gradient(circle at 32% 30%, #8a93a8 0 9%, #2a2f3d 24%); animation: pulse .5s infinite alternate ease-in-out; }
+
+.flame { display: none; }
+.flame.on { display: block; }
+.flame::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, #fff6c4 20%, #ffb52e 50%, #f4551e 80%); border-radius: 18%; }
+
+.player { will-change: transform; z-index: 2; }
+
+.body { position: absolute; inset: 10% 14% 8%; background: var(--c); border-radius: 50% 50% 30% 30%; box-shadow: inset 0 -5px #0003; }
+.body::before, .body::after { content: ''; position: absolute; top: 34%; width: 16%; height: 26%; background: #1a1a1a; border-radius: 50%; left: 27%; }
+.body::after { left: 57%; }
+
+.left .body::before { left: 12%; } .left .body::after { left: 40%; }
+.right .body::before { left: 44%; } .right .body::after { left: 72%; }
+.up .body::before, .up .body::after { opacity: 0; }
+
+.walk .body { animation: hop .22s infinite alternate; }
+
+.safe .body { opacity: .5; }
+.dead { visibility: hidden; }
+
+.tag { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; background: #0a1218c0; padding: 0 5px; border-radius: 4px; }
+
+#board > .fps { left: auto; top: 8px; right: 8px; padding: 3px 8px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 4px; z-index: 3; }
+
+@keyframes pulse { to { transform: scale(1.12); } }
+@keyframes hop { to { transform: translateY(-9%) scaleY(1.05); } }

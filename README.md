@@ -1,0 +1,42 @@
+# Explode, a Bomberman Project
+
+Jeu de bombes multijoueur (2 à 4 joueurs). Serveur Go, client en DOM pur : ni canvas, ni WebGL.
+
+## Lancer
+
+```bash
+go run .
+```
+
+Ouvrir <http://localhost:8080> dans deux fenêtres. Pour tester sans attendre :
+
+```bash
+go run . -wait 2s -countdown 1s
+```
+
+Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
+
+## Organisation
+
+| Fichier | Rôle |
+| --- | --- |
+| `game/game.go` | Règles du jeu, sans réseau ni affichage |
+| `game/game_test.go` | Tests des règles (`go test ./...`) |
+| `hub.go` | WebSocket, salle d'attente, chat, boucle à 30 ticks/s |
+| `web/main.js` | Relie réseau, écrans et plateau |
+| `web/ui.js` | Écrans, chat, HUD : **à réécrire avec le mini-framework** |
+| `web/board.js` | Plateau, interpolation à 60 fps, mesure des images |
+| `web/input.js` | Clavier |
+| `mini-framework/` | Framework maison ([documentation](mini-framework/README.md)), son TodoMVC et ses tests |
+
+Le plateau (`board.js`) est animé à chaque image hors du rendu du framework, qui ne gère que les écrans.
+
+Serveur lancé, le TodoMVC est sur <http://localhost:8080/mini-framework/todomvc/> et les tests du framework sur <http://localhost:8080/mini-framework/tests/>.
+
+Le client n'envoie que ses touches. Le serveur décide de tout le reste.
+
+## Inspiration
+
+Certaines règles et durées ont été relevées dans le projet de fan
+[Super-Bomberman-6-Unity](https://github.com/MauricioSuporte/Super-Bomberman-6-Unity).
+Aucun code ni aucune image n'en est repris.

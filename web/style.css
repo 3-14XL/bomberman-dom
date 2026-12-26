@@ -30,6 +30,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 #game { width: min-content; }
 #hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 #hud > div { flex: 1 1 130px; min-width: 0; overflow: hidden; background: var(--panel); border-radius: 6px; font-size: 12px; }
+.hearts { color: #ff4557; font-size: 14px; font-style: normal; line-height: 1; }
 /* En-tête à la couleur du robot, pseudo détouré avec la couleur du fond du bandeau. */
 #hud b { display: block; padding: 3px 8px; font-size: 14px; color: #fff; background: var(--c); -webkit-text-stroke: 3px var(--panel); paint-order: stroke fill; }
 .skill { position: relative; display: inline-block; width: 20px; height: 20px; margin: -2px 0 -4px 5px; }

@@ -145,7 +145,7 @@ const GamePage = ({ nicks, robots, you, hud, skills, end }, { boardReady, boardG
       [...skills.split(' ')[i] ?? ''].map((s) => SKILLS[s] && h('i', {
         key: s, class: `skill item ${SKILLS[s][0]}`, role: 'img', 'aria-label': SKILLS[s][1], title: SKILLS[s][1],
       }))),
-    h('span', {}, hud[i])))),
+    h('span', {}, h('em', { class: 'hearts' }, hud[i].replace(/[^♥]/g, '')), hud[i].replaceAll('♥', ''))))),
   h('div', {
     id: 'board',
     onMount: (el) => { document.activeElement?.blur(); boardReady(el); },

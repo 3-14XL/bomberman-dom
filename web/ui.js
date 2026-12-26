@@ -125,6 +125,17 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
   h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'),
   Count(lobby));
 
+// Donne au pseudo la même largeur que « a gagné ! » en réglant sa taille de police : il n'est jamais étiré.
+function fitWinner(el) {
+  const shout = el.nextElementSibling;
+  const em = parseFloat(getComputedStyle(shout).fontSize);
+  const target = shout.offsetWidth - SHOUT_BLANK * em;
+  el.style.fontSize = '100px';
+  const size = 100 * target / (el.offsetWidth - 10); // 10 : marges autour des lettres, environ 0,1 em
+  el.style.fontSize = `${Math.min(size, innerHeight * 0.3)}px`; // un pseudo d'une ou deux lettres serait géant
+}
+const SHOUT_BLANK = 0.375; // vide à droite du « ! » dans la police pixel, en em
+
 const SKILLS = { k: ['kick-up', 'Coup de pied'], t: ['throw-up', 'Lancer de bombe'] };
 
 // #board n'a pas d'enfant ici : le framework n'y touche jamais, board.js s'en occupe.
@@ -140,9 +151,10 @@ const GamePage = ({ nicks, robots, you, hud, skills, end }, { boardReady, boardG
     onMount: (el) => { document.activeElement?.blur(); boardReady(el); },
     onUnmount: boardGone,
   }),
-  end && h('div', { class: 'overlay' }, h('div', { class: 'card' },
-    h('h1', {}, end),
-    h('p', {}, "Retour à la salle d'attente…"))));
+  end && h('div', { class: 'overlay' }, h('div', { class: ['card win', end.nick && `r${end.robot}`], role: 'status' },
+    end.nick && h('p', { class: 'winner', onMount: fitWinner }, end.nick),
+    h('p', { class: 'shout' }, end.nick ? 'a gagné !' : 'Égalité !'),
+    h('p', { class: 'back' }, "Retour à la salle d'attente…"))));
 
 const OfflinePage = () => h('section', { class: 'card' },
   h('h1', {}, 'Connexion perdue'),

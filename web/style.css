@@ -137,7 +137,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 @keyframes pop { from { transform: scale(.6); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  #backdrop *, #home *, #backdrop ~ #screen .card, .count span { animation: none !important; transition: none !important; }
+  #backdrop *, #home *, #backdrop ~ #screen .card, .count span, .win, .shout { animation: none !important; transition: none !important; }
 }
 
 /* Choix du robot dans la salle d'attente. */
@@ -160,6 +160,16 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .link { justify-self: start; width: auto; padding: 2px 0; background: none; color: #9fd4ff; font-size: 14px; text-decoration: underline; }
 .state { float: right; color: #b7c4cc; font-size: 14px; }
 .state.done { color: #6fe09a; font-weight: 700; }
+
+/* Fin de partie : fond à la couleur du robot, textes détourés avec la couleur habituelle du panneau. */
+.card.win { width: min(560px, 92vw); padding: 28px 20px; text-align: center; background: var(--c, var(--panel)); border: 4px solid #140c22; animation: pop .45s cubic-bezier(.2, 1.5, .4, 1) both; }
+.win p { margin: 0; color: #fff; paint-order: stroke fill; }
+/* La taille du pseudo est calculée par fitWinner (ui.js). */
+.winner, .shout { justify-self: center; width: max-content; white-space: nowrap; }
+.winner { font-weight: 800; line-height: 1.1; -webkit-text-stroke: 8px var(--panel); }
+.shout { position: relative; left: calc(0.375em / 2); padding: 8px 0 14px; font: clamp(26px, 6vw, 46px) 'Press Start 2P', monospace; word-spacing: -.45em; -webkit-text-stroke: 8px #140c22; text-shadow: 0 .1em #e2541f, 0 .18em #140c22; animation: count .6s .25s cubic-bezier(.2, 1.4, .4, 1) both; }
+.win .shout { color: #ffd23f; }
+.back { font-size: 14px; font-weight: 700; -webkit-text-stroke: 3px var(--panel); }
 
 /* Décompte 3, 2, 1. Il laisse passer les clics, pour pouvoir annuler. */
 .count { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: #0a121880; pointer-events: none; }

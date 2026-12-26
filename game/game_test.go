@@ -232,6 +232,31 @@ func TestHealOnlyWhenHurt(t *testing.T) {
 	}
 }
 
+func TestOwnedSkillStaysForOthers(t *testing.T) {
+	for _, item := range []byte{ItemK, ItemT} {
+		g := arena()
+		c := cell{1, 1}
+		g.Players[0].Kick, g.Players[0].Throw = true, true
+		g.set(c, item)
+		g.items[c] = g.Tick + itemTicks
+		steps(g, 10)
+		if g.at(c) != item {
+			t.Fatalf("%c : déjà acquis, il doit rester au sol", item)
+		}
+		steps(g, itemTicks-10)
+		if g.at(c) != Empty {
+			t.Fatalf("%c : il doit quand même disparaître à la fin de sa durée", item)
+		}
+
+		g.set(c, item)
+		g.Players[1].X, g.Players[1].Y = 1, 1
+		g.Step()
+		if p := g.Players[1]; g.at(c) != Empty || p.Kick != (item == ItemK) || p.Throw != (item == ItemT) {
+			t.Fatalf("%c : un autre joueur doit pouvoir le prendre", item)
+		}
+	}
+}
+
 // bombOn pose directement une bombe du joueur 0.
 func bombOn(g *Game, x, y, fuse int) *Bomb {
 	b := &Bomb{ID: 50 + len(g.Bombs), X: float64(x), Y: float64(y), rng: 1, Fuse: fuse}

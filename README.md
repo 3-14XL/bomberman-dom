@@ -31,6 +31,8 @@ Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
 | Coup de pied | Avancer contre une bombe la pousse jusqu'au prochain obstacle |
 | Lancer | Espace sur sa bombe la lance à 2 cases |
 
+Le coup de pied et le lancer ne se prennent qu'une fois : si on les a déjà, le bonus reste au sol pour les autres.
+
 Une bombe lancée passe au-dessus des caisses et des robots, mais pas des pierres. Sur un robot, elle l'assomme et
 rebondit d'une case ; sur une caisse, elle rebondit jusqu'à la prochaine case libre. Si aucune case ne convient, elle
 retombe aux pieds du lanceur.

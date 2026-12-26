@@ -281,8 +281,14 @@ func (g *Game) pickup(p *Player) {
 		}
 		p.Lives++
 	case ItemK:
+		if p.Kick {
+			return // déjà acquis : le bonus reste pour les autres
+		}
 		p.Kick = true
 	case ItemT:
+		if p.Throw {
+			return
+		}
 		p.Throw = true
 	default:
 		return

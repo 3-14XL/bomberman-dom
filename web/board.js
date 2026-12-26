@@ -3,6 +3,13 @@
 const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning', b: 'item bomb-up', f: 'item range-up', s: 'item speed-up' };
 const DELAY = 2; // retard d'affichage, en ticks, qui absorbe les irrégularités du réseau
 
+// Chargées d'avance : sinon la première explosion s'afficherait en retard.
+const preload = ['flame', 'bomb', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
+  const img = new Image();
+  img.src = `img/${name}.png`;
+  return img;
+});
+
 const div = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 
 export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
@@ -35,6 +42,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
   const players = nicks.map((nick, i) => {
     const n = div(`player p${i}${i === you ? ' me' : ''}`);
     const body = div('body');
+    body.append(div('sheet')); // planche d'images du personnage, animée par le CSS
     const tag = div('tag');
     tag.textContent = nick;
     n.append(body, tag);
@@ -44,6 +52,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
 
   const bombs = new Map();
   let burning = new Set();
+  const shapes = []; // dessin de flamme actuel de chaque case
 
   const fps = div('fps');
   fps.textContent = 'FPS: …';
@@ -64,7 +73,12 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
 
     const now = new Set(s.flames);
     for (const i of burning) if (!now.has(i)) flames[i].classList.remove('on');
-    for (const i of now) if (!burning.has(i)) flames[i].classList.add('on');
+    for (const i of now) {
+      if (!burning.has(i)) flames[i].classList.add('on');
+      // Choisit parmi 16 dessins selon les cases voisines en feu : 1 haut, 2 droite, 4 bas, 8 gauche.
+      const shape = now.has(i - w) + 2 * now.has(i + 1) + 4 * now.has(i + w) + 8 * now.has(i - 1);
+      if (shapes[i] !== shape) flames[i].style.backgroundPositionX = `${(shapes[i] = shape) / 15 * 100}%`;
+    }
     burning = now;
 
     const alive = new Set();

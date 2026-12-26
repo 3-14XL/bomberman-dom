@@ -47,7 +47,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
     tag.textContent = nick;
     n.append(body, tag);
     root.append(n);
-    return { n, cls: '' };
+    return { n, cls: '', lives: 0, hitUntil: 0 };
   });
 
   const bombs = new Map();
@@ -93,8 +93,10 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
     for (const [id, n] of bombs) if (!alive.has(id)) { n.remove(); bombs.delete(id); }
 
     for (const p of s.players) {
-      const cls = `player p${p.id} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${p.lives ? '' : ' dead'}`;
       const view = players[p.id];
+      if (p.lives < view.lives) view.hitUntil = s.tick + rate; // une vie perdue : pose « touché » pendant 1 s
+      view.lives = p.lives;
+      const cls = `player p${p.id} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${s.tick < view.hitUntil ? ' hit' : ''}${p.lives ? '' : ' dead'}`;
       if (view.cls !== cls) view.n.className = view.cls = cls;
     }
   }

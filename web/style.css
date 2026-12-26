@@ -52,26 +52,28 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 .player { will-change: transform; z-index: 2; }
 
-/* .body est une fenêtre sur la planche .sheet : 4 colonnes (marche) x 4 lignes (direction). */
+/* .body est une fenêtre sur la planche .sheet : 4 colonnes (étapes) x 5 lignes (bas, gauche, droite, haut, touché). */
 .body { position: absolute; inset: -16% -6% 4%; overflow: hidden; }
-.sheet { width: 400%; height: 400%; background-size: 100% 100%; }
+.sheet { width: 400%; height: 500%; background-size: 100% 100%; }
 .p0 .sheet { background-image: url(img/player-0.png); }
 .p1 .sheet { background-image: url(img/player-1.png); }
 .p2 .sheet { background-image: url(img/player-2.png); }
 .p3 .sheet { background-image: url(img/player-3.png); }
 
-.left .sheet { translate: 0 -25%; }
-.right .sheet { translate: 0 -50%; }
-.up .sheet { translate: 0 -75%; }
+.left .sheet { translate: 0 -20%; }
+.right .sheet { translate: 0 -40%; }
+.up .sheet { translate: 0 -60%; }
 
 .walk .sheet { animation: walk .4s steps(4) infinite; }
+.hit .sheet { translate: 0 -80%; animation: walk .4s steps(4) infinite; }
 
-.safe .body { opacity: .5; }
-.dead { visibility: hidden; }
+.safe .body, .hit .body { animation: blink .4s infinite; }
+.dead { visibility: hidden; transition: visibility 0s 1s; } /* laisse voir le dernier coup */
 
 .tag { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; background: #0a1218c0; padding: 0 5px; border-radius: 4px; }
 
 #board > .fps { left: auto; top: 8px; right: 8px; padding: 3px 8px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 4px; z-index: 3; }
 
 @keyframes pulse { to { transform: scale(1.12); } }
+@keyframes blink { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .5; } }
 @keyframes walk { to { transform: translateX(-100%); } }

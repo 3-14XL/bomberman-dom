@@ -46,6 +46,9 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .range-up::before { background-image: url(img/item-range.png); }
 .speed-up::before { background-image: url(img/item-speed.png); }
 .bomb::before { content: ''; position: absolute; inset: 2%; background: url(img/bomb.png) center / 100% 100%; animation: pulse .5s infinite alternate ease-in-out; }
+.bomb.hot::before { animation: none; }
+.bomb.hot::after { content: ''; position: absolute; inset: 2%; background: url(img/bomb-hot.png) center / 100% 100%; animation: alarm .17s infinite alternate ease-in-out; }
+.bomb.boom { animation: swell .3s ease-in forwards; }
 
 .flame { display: none; background: url(img/flame.png) 0 0 / 1600% 100%; }
 .flame.on { display: block; }
@@ -74,6 +77,8 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 #board > .fps { left: auto; top: 8px; right: 8px; padding: 3px 8px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 4px; z-index: 3; }
 
+@keyframes alarm { from { opacity: 0; } to { opacity: .9; } }
+@keyframes swell { to { transform: scale(1.3); } }
 @keyframes pulse { to { transform: scale(1.12); } }
 @keyframes blink { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .5; } }
 @keyframes walk { to { transform: translateX(-100%); } }

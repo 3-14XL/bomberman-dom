@@ -93,7 +93,7 @@ func TestFlameStopsAtFirstBlock(t *testing.T) {
 
 func TestChainReaction(t *testing.T) {
 	g := arena()
-	g.Bombs = []*Bomb{{ID: 1, X: 5, Y: 5, rng: 2, fuse: 1}, {ID: 2, X: 7, Y: 5, rng: 2, fuse: 60}}
+	g.Bombs = []*Bomb{{ID: 1, X: 5, Y: 5, rng: 2, Fuse: 1}, {ID: 2, X: 7, Y: 5, rng: 2, Fuse: 60}}
 	g.Step()
 	if len(g.Bombs) != 1 {
 		t.Fatal("la seconde bombe doit attendre un court délai")

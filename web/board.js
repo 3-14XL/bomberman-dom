@@ -4,7 +4,7 @@ const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning'
 const DELAY = 2; // retard d'affichage, en ticks, qui absorbe les irrégularités du réseau
 
 // Chargées d'avance : sinon la première explosion s'afficherait en retard.
-const preload = ['flame', 'bomb', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
+const preload = ['flame', 'bomb', 'bomb-hot', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
   const img = new Image();
   img.src = `img/${name}.png`;
   return img;
@@ -84,11 +84,16 @@ export function createBoard(root, { w, h, rate, tiles, nicks, you }) {
     const alive = new Set();
     for (const b of s.bombs) {
       alive.add(b.id);
-      if (bombs.has(b.id)) continue;
-      const n = div('bomb');
-      put(n, b.x, b.y);
-      root.append(n);
-      bombs.set(b.id, n);
+      let n = bombs.get(b.id);
+      if (!n) {
+        n = div('bomb');
+        put(n, b.x, b.y);
+        root.append(n);
+        bombs.set(b.id, n);
+      }
+      // Clignote en rouge pendant la dernière seconde, puis gonfle juste avant d'exploser.
+      const cls = `bomb${b.fuse <= rate ? ' hot' : ''}${b.fuse <= rate * 0.3 ? ' boom' : ''}`;
+      if (n.className !== cls) n.className = cls;
     }
     for (const [id, n] of bombs) if (!alive.has(id)) { n.remove(); bombs.delete(id); }
 

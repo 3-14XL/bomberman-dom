@@ -63,7 +63,7 @@ type Bomb struct {
 	Y     int `json:"y"`
 	owner int
 	rng   int
-	fuse  int
+	Fuse  int `json:"fuse"` // ticks restants avant l'explosion
 }
 
 type cell struct{ x, y int }
@@ -252,15 +252,15 @@ func (g *Game) placeBomb(p *Player) {
 		return
 	}
 	g.nextID++
-	g.Bombs = append(g.Bombs, &Bomb{ID: g.nextID, X: c.x, Y: c.y, owner: p.ID, rng: p.Range, fuse: fuseTicks})
+	g.Bombs = append(g.Bombs, &Bomb{ID: g.nextID, X: c.x, Y: c.y, owner: p.ID, rng: p.Range, Fuse: fuseTicks})
 }
 
 func (g *Game) stepBombs() {
 	var due []*Bomb
 	kept := g.Bombs[:0:0]
 	for _, b := range g.Bombs {
-		b.fuse--
-		if b.fuse <= 0 {
+		b.Fuse--
+		if b.Fuse <= 0 {
 			due = append(due, b)
 		} else {
 			kept = append(kept, b)
@@ -293,7 +293,7 @@ func (g *Game) explode(b *Bomb) {
 				break
 			}
 			if o := g.bombAt(c); o != nil { // réaction en chaîne
-				o.fuse = min(o.fuse, chainTicks)
+				o.Fuse = min(o.Fuse, chainTicks)
 				break
 			}
 		}

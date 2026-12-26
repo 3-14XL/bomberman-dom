@@ -79,8 +79,8 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
 
   // Changements ponctuels : appliqués une fois, quand leur tick est affiché.
   function apply(s) {
-    for (const { i, t, d } of s.tiles) {
-      cells[i].className = `tile ${TILE_CLASS[t]}`;
+    for (const { i, t, d, o } of s.tiles) {
+      cells[i].className = `tile ${TILE_CLASS[t]}${o ? ' old' : ''}`; // old : bonus qui va disparaître
       if (d) blowUp(i, d);
     }
 

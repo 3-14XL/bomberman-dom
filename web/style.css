@@ -44,6 +44,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 .item::before { content: ''; position: absolute; inset: 5%; background: center / 100% 100%; }
 
+.item.old::before { animation: expire .4s infinite; }
 .bomb-up::before { background-image: url(img/item-bomb.png); }
 .range-up::before { background-image: url(img/item-range.png); }
 .speed-up::before { background-image: url(img/item-speed.png); }
@@ -140,6 +141,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .to-up { transform: rotate(-90deg); }
 
 @keyframes debris { to { transform: translateX(-100%); } }
+@keyframes expire { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .2; } }
 @keyframes alarm { from { opacity: 0; } to { opacity: .9; } }
 @keyframes swell { to { transform: scale(1.3); } }
 @keyframes pulse { to { transform: scale(1.12); } }

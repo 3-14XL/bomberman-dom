@@ -20,6 +20,8 @@ L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du ps
 
 Dans la salle d'attente, chaque joueur choisit un robot parmi 8. Un robot ne peut être pris qu'une fois.
 
+Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
+
 ## Organisation
 
 | Fichier | Rôle |

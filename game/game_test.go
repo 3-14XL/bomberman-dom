@@ -171,6 +171,52 @@ func TestPickupsAndWinner(t *testing.T) {
 	}
 }
 
+func TestItemsBlinkThenDisappear(t *testing.T) {
+	// On cherche une caisse qui lâche un bonus.
+	var g *Game
+	c := cell{5, 5}
+	for g == nil || g.grid[c.y][c.x] == Empty {
+		seed := int64(0)
+		if g != nil {
+			seed = g.rnd.Int63()
+		}
+		g = arena()
+		g.rnd = rand.New(rand.NewSource(seed))
+		g.burning[c] = 1
+		g.Step()
+	}
+	if ch := g.Changes(); len(ch) != 1 || ch[0].O {
+		t.Fatalf("un bonus neuf ne doit pas clignoter : %+v", ch)
+	}
+
+	steps(g, 5*TickRate-1)
+	if len(g.Changes()) != 0 {
+		t.Fatal("rien ne doit changer avant 5 s")
+	}
+	g.Step()
+	if ch := g.Changes(); len(ch) != 1 || !ch[0].O {
+		t.Fatalf("le bonus doit clignoter à 5 s : %+v", ch)
+	}
+	steps(g, 2*TickRate-1)
+	if g.grid[c.y][c.x] == Empty {
+		t.Fatal("le bonus a disparu trop tôt")
+	}
+	g.Step()
+	if g.grid[c.y][c.x] != Empty || len(g.items) != 0 {
+		t.Fatal("le bonus doit disparaître à 7 s")
+	}
+}
+
+func TestPickedItemHasNoTimer(t *testing.T) {
+	g := arena()
+	g.set(cell{1, 1}, ItemB)
+	g.items[cell{1, 1}] = g.Tick + itemTicks
+	g.Step() // le joueur 0 est dessus
+	if g.Players[0].Bombs != 2 || len(g.items) != 0 {
+		t.Fatal("un bonus ramassé ne doit plus avoir de minuterie")
+	}
+}
+
 // Des joueurs au hasard ne doivent jamais traverser un mur ni faire planter le moteur.
 func TestRandomPlay(t *testing.T) {
 	keys := []string{"up", "down", "left", "right", ""}

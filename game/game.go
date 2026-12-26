@@ -25,6 +25,9 @@ const (
 	chainTicks  = 3  // 0,1 s entre deux bombes d'une chaîne
 	invulnTicks = 90 // 3 s après un coup
 
+	itemTicks  = 7 * TickRate // un bonus non ramassé disparaît au bout de 7 s
+	itemWarnAt = 2 * TickRate // il clignote pendant les 2 dernières secondes
+
 	blockChance = 0.75
 	dropChance  = 0.35
 )
@@ -76,6 +79,7 @@ type Game struct {
 	grid    [H][W]byte
 	flames  map[cell]int // case -> tick de fin
 	burning map[cell]int
+	items   map[cell]int // bonus visible -> tick de disparition
 	changed map[cell]bool
 	blown   map[cell]string // caisses touchées depuis le dernier Changes -> sens de la flamme
 	nextID  int
@@ -88,7 +92,7 @@ var dirs = map[string]cell{"up": {0, -1}, "down": {0, 1}, "left": {-1, 0}, "righ
 
 func New(players int, seed int64) *Game {
 	g := &Game{
-		flames: map[cell]int{}, burning: map[cell]int{}, changed: map[cell]bool{},
+		flames: map[cell]int{}, burning: map[cell]int{}, items: map[cell]int{}, changed: map[cell]bool{},
 		blown: map[cell]string{},
 		rnd:   rand.New(rand.NewSource(seed)),
 	}
@@ -166,6 +170,17 @@ func (g *Game) expire() {
 				t = "bfs"[g.rnd.Intn(3)]
 			}
 			g.set(c, t)
+			if t != Empty {
+				g.items[c] = g.Tick + itemTicks
+			}
+		}
+	}
+	for c, end := range g.items {
+		switch end - g.Tick {
+		case itemWarnAt:
+			g.changed[c] = true // prévient le client, sans changer la case
+		case 0:
+			g.set(c, Empty)
 		}
 	}
 }
@@ -345,13 +360,18 @@ type Change struct {
 	I int    `json:"i"` // index y*W+x
 	T string `json:"t"`
 	D string `json:"d,omitempty"` // sens dans lequel une caisse vole en débris
+	O bool   `json:"o,omitempty"` // bonus sur le point de disparaître
 }
 
 // Changes renvoie les cases modifiées depuis le dernier appel.
 func (g *Game) Changes() []Change {
 	out := []Change{}
 	for c := range g.changed {
-		out = append(out, Change{c.y*W + c.x, string(rune(g.grid[c.y][c.x])), g.blown[c]})
+		end, isItem := g.items[c]
+		out = append(out, Change{
+			I: c.y*W + c.x, T: string(rune(g.grid[c.y][c.x])),
+			D: g.blown[c], O: isItem && end-g.Tick <= itemWarnAt,
+		})
 	}
 	clear(g.changed)
 	clear(g.blown)
@@ -367,7 +387,12 @@ func (g *Game) Flames() []int {
 	return out
 }
 
-func (g *Game) set(c cell, t byte) { g.grid[c.y][c.x] = t; g.changed[c] = true }
+// set change une case. Un bonus ramassé, détruit ou expiré n'a plus de minuterie.
+func (g *Game) set(c cell, t byte) {
+	g.grid[c.y][c.x] = t
+	g.changed[c] = true
+	delete(g.items, c)
+}
 
 func (g *Game) bombAt(c cell) *Bomb {
 	for _, b := range g.Bombs {

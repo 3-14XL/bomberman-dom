@@ -25,13 +25,19 @@ h('input', { id: 'nick', name: 'nick', maxlength: 12, required: true, autocomple
 h('button', {}, 'Rejoindre'),
 h('p', { class: 'error', role: 'alert' }, error));
 
-const status = ({ phase, left, nicks, size }) => ({
+// Aucune durée ici : le seul décompte visible est le grand chiffre (voir Count).
+const status = ({ phase, nicks, size }) => ({
   waiting: nicks.length === size
-    ? `Validez vos robots ! Sinon, compte à rebours dans ${left}\u00a0s`
-    : `Compte à rebours dans ${left}\u00a0s si personne ne rejoint`,
+    ? 'Validez vos robots pour commencer'
+    : "En attente d'autres joueurs, la partie démarrera bientôt",
+  countdown: 'La partie va commencer !',
   ready: 'Tout le monde est prêt !',
-  countdown: `La partie commence dans ${left}\u00a0s`,
 }[phase] ?? "En attente d'un autre joueur");
+
+// Le même décompte, qu'il vienne de la fin de l'attente ou de la validation de tous les robots.
+// Un nouvel élément à chaque seconde (key) relance l'animation du chiffre.
+const Count = ({ phase, left }) => (phase === 'countdown' || phase === 'ready')
+  && h('div', { class: 'count' }, [h('span', { key: left }, left)]);
 
 // Le premier arrivé choisit la taille de la salle ; les autres patientent.
 export function viewOf({ page, lobby, me, editSize }) {
@@ -117,8 +123,7 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
   h('p', { class: 'help' }, 'Flèches ou ZQSD : choisir son robot, puis se déplacer en jeu'),
   h('p', { class: 'help' }, 'Espace : valider son robot, puis poser une bombe en jeu'),
   h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'),
-  // Un nouvel élément à chaque seconde (key) relance l'animation du chiffre.
-  lobby.phase === 'ready' && h('div', { class: 'count' }, [h('span', { key: lobby.left }, lobby.left)]));
+  Count(lobby));
 
 const SKILLS = { k: ['kick-up', 'Coup de pied'], t: ['throw-up', 'Lancer de bombe'] };
 

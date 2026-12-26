@@ -23,8 +23,11 @@ valide. Un robot ne peut être pris qu'une fois.
 
 La partie démarre de deux façons :
 
-- **Tous les robots sont validés** et la salle est complète : décompte de 3 s.
+- **Tous les robots sont validés** et la salle est complète : décompte de 10 s, sans attendre les 20 s.
 - **Sinon, délais du sujet** : 20 s d'attente à partir de 2 joueurs, puis 10 s. À 4 joueurs, les 10 s démarrent aussitôt.
+
+Le décompte à l'écran est le même dans les deux cas. Il n'y en a jamais qu'un : s'il est déjà lancé,
+valider ne le relance pas.
 
 Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
 

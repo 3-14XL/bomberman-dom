@@ -77,7 +77,7 @@ func TestRoomSizeLimitsPlayers(t *testing.T) {
 	}
 }
 
-func TestAllReadyStartsThreeSecondCountdown(t *testing.T) {
+func TestAllReadyStartsCountdown(t *testing.T) {
 	for size := 2; size <= 4; size++ {
 		h, cs := room(size, size)
 		for i, c := range cs {
@@ -86,12 +86,26 @@ func TestAllReadyStartsThreeSecondCountdown(t *testing.T) {
 			}
 			h.setReady(c, true)
 		}
-		expect(t, h, "ready", 3)
-		pass(h, 3*time.Second)
+		if size == maxPlayers { // à 4, le décompte était déjà lancé par l'arrivée du dernier
+			expect(t, h, "countdown", 10)
+		} else {
+			expect(t, h, "ready", 10)
+		}
+		pass(h, 10*time.Second)
 		if h.phase != "playing" {
 			t.Fatal("la partie doit commencer")
 		}
 	}
+}
+
+func TestReadyDoesNotRestartCountdown(t *testing.T) {
+	h, cs := room(2, 2)
+	pass(h, 20*time.Second)
+	pass(h, 4*time.Second)
+	expect(t, h, "countdown", 6)
+	h.setReady(cs[0], true)
+	h.setReady(cs[1], true)
+	expect(t, h, "countdown", 6)
 }
 
 func TestReadyNeedsAFullRoom(t *testing.T) {
@@ -106,7 +120,7 @@ func TestCancelReadyResumesTimer(t *testing.T) {
 	pass(h, 5*time.Second)
 	h.setReady(cs[0], true)
 	h.setReady(cs[1], true)
-	expect(t, h, "ready", 3)
+	expect(t, h, "ready", 10)
 	pass(h, time.Second)
 	h.setReady(cs[1], false)
 	expect(t, h, "waiting", 14)
@@ -134,7 +148,7 @@ func TestReadyIsResetAfterAGame(t *testing.T) {
 	h, cs := room(2, 2)
 	h.setReady(cs[0], true)
 	h.setReady(cs[1], true)
-	pass(h, 3*time.Second)
+	pass(h, 10*time.Second)
 	h.game.Kill(1)
 	h.update(time.Now())
 	pass(h, endDelay)

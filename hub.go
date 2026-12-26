@@ -17,10 +17,10 @@ const (
 	maxPlayers = 4
 	robotCount = 8 // images web/img/player-0.png à player-7.png
 
-	readyDelay = 3 * time.Second // décompte quand tout le monde a validé son robot
-	endDelay   = 6 * time.Second
-	writeWait  = 5 * time.Second
-	pongWait   = 30 * time.Second
+	resumeMin = 3 * time.Second // temps laissé au minimum quand une validation est annulée
+	endDelay  = 6 * time.Second
+	writeWait = 5 * time.Second
+	pongWait  = 30 * time.Second
 )
 
 type client struct {
@@ -247,7 +247,7 @@ func (h *hub) refreshLobby() {
 
 	if h.phase == "ready" && !h.allReady() { // validation annulée : on reprend la minuterie d'avant
 		h.phase, h.deadline = h.resume.phase, h.resume.deadline
-		if soonest := time.Now().Add(readyDelay); h.deadline.Before(soonest) {
+		if soonest := time.Now().Add(resumeMin); h.deadline.Before(soonest) {
 			h.deadline = soonest
 		}
 	}
@@ -260,9 +260,9 @@ func (h *hub) refreshLobby() {
 		if h.phase == "idle" {
 			h.setTimer("waiting", h.wait)
 		}
-		if h.phase != "countdown" || time.Until(h.deadline) > readyDelay {
+		if h.phase != "countdown" { // sinon le décompte est déjà lancé : on le laisse finir
 			h.resume.phase, h.resume.deadline = h.phase, h.deadline
-			h.setTimer("ready", readyDelay)
+			h.setTimer("ready", h.countdown)
 		}
 	case n == maxPlayers && h.phase != "countdown":
 		h.setTimer("countdown", h.countdown)

@@ -30,7 +30,9 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 #game { width: min-content; }
 #hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 #hud > div { flex: 1 1 130px; min-width: 0; background: var(--panel); border-left: 5px solid var(--c); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
-#hud b { display: block; font-size: 14px; } #hud span { white-space: pre-wrap; }
+#hud b { display: block; font-size: 14px; }
+.skill { position: relative; display: inline-block; width: 20px; height: 20px; margin: -2px 0 -4px 5px; }
+ #hud span { white-space: pre-wrap; }
 
 /* contain isole le plateau : ses changements ne recalculent pas le reste de la page. */
 #board { position: relative; overflow: hidden; background: #67a454 url(img/grass.png) 0 0 / calc(var(--t) * 2) auto; contain: strict; }
@@ -48,19 +50,34 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .bomb-up::before { background-image: url(img/item-bomb.png); }
 .range-up::before { background-image: url(img/item-range.png); }
 .speed-up::before { background-image: url(img/item-speed.png); }
-.bomb::before { content: ''; position: absolute; inset: 2%; background: url(img/bomb.png) center / 100% 100%; animation: pulse .5s infinite alternate ease-in-out; }
-.bomb.hot::before { animation: none; }
-.bomb.hot::after { content: ''; position: absolute; inset: 2%; background: url(img/bomb-hot.png) center / 100% 100%; animation: alarm .17s infinite alternate ease-in-out; }
-.bomb.boom { animation: swell .3s ease-in forwards; }
+.heal::before { background-image: url(img/item-heal.png); }
+.kick-up::before { background-image: url(img/item-kick.png); }
+.throw-up::before { background-image: url(img/item-throw.png); }
+
+/* .bomb suit la case, .shell porte le dessin et s'élève pendant un lancer. */
+.shell { position: relative; height: 100%; }
+.shell::before { content: ''; position: absolute; inset: 2%; background: url(img/bomb.png) center / 100% 100%; animation: pulse .5s infinite alternate ease-in-out; }
+.hot .shell::before { animation: none; }
+.hot .shell::after { content: ''; position: absolute; inset: 2%; background: url(img/bomb-hot.png) center / 100% 100%; animation: alarm .17s infinite alternate ease-in-out; }
+.boom .shell { animation: swell .3s ease-in forwards; }
+.roll, .air { will-change: transform; }
+.roll .shell { animation: roll .4s linear infinite; }
+.roll.boom .shell { animation: roll .4s linear infinite, swell .3s ease-in forwards; }
+#board > .air { z-index: 3; }
+.air::before { content: ''; position: absolute; inset: 62% 18% 6%; border-radius: 50%; background: #0006; } /* ombre au sol */
 
 .flame { display: none; background: url(img/flame.png) 0 0 / 1600% 100%; }
 .flame.on { display: block; }
 
 .player { will-change: transform; z-index: 2; }
 
-/* .body est une fenêtre sur la planche .sheet : 4 colonnes (étapes) x 5 lignes (bas, gauche, droite, haut, touché). */
+/* .body est une fenêtre sur la planche .sheet : 4 colonnes (étapes) x 8 lignes :
+   marche vers le bas, la gauche, la droite, le haut ; touché ; assommé ; lancer ; coup de pied.
+   Pour les deux dernières, chaque colonne est une direction (--d). */
+.left { --d: 1; } .right { --d: 2; } .up { --d: 3; }
+/* Une ligne = 12,5 % de la planche. */
 .body { position: absolute; inset: -16% -6% 4%; overflow: hidden; }
-.sheet { width: 400%; height: 500%; background-size: 100% 100%; }
+.sheet { width: 400%; height: 800%; background-size: 100% 100%; translate: 0 calc(var(--d, 0) * -12.5%); }
 .r0 .sheet { background-image: url(img/player-0.png); }
 .r1 .sheet { background-image: url(img/player-1.png); }
 .r2 .sheet { background-image: url(img/player-2.png); }
@@ -70,19 +87,19 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 .r6 .sheet { background-image: url(img/player-6.png); }
 .r7 .sheet { background-image: url(img/player-7.png); }
 
-.left .sheet { translate: 0 -20%; }
-.right .sheet { translate: 0 -40%; }
-.up .sheet { translate: 0 -60%; }
 
 .walk .sheet { animation: walk .4s steps(4) infinite; }
-.hit .sheet { translate: 0 -80%; animation: walk .4s steps(4) infinite; }
+.kick .sheet { translate: calc(var(--d, 0) * -25%) -87.5%; animation: none; }
+.throw .sheet { translate: calc(var(--d, 0) * -25%) -75%; animation: none; }
+.stun .sheet { translate: 0 -62.5%; animation: walk .6s steps(4) infinite; }
+.hit .sheet { translate: 0 -50%; animation: walk .4s steps(4) infinite; }
 
 .safe .body, .hit .body { animation: blink .4s infinite; }
 .dead { visibility: hidden; transition: visibility 0s 1s; } /* laisse voir le dernier coup */
 
 .tag { position: absolute; bottom: calc(116% + 5px); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; white-space: nowrap; color: #fff; -webkit-text-stroke: 3px #0a1218; paint-order: stroke fill; background: var(--c); padding: 0 6px; border-radius: 4px; }
 
-#board > .fps { left: auto; right: 0; padding: 0 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 0 0 0 4px; z-index: 3; }
+#board > .fps { left: auto; right: 0; padding: 0 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: #0a1218d0; border-radius: 0 0 0 4px; z-index: 4; }
 
 /* Écran d'accueil. */
 @font-face { font-family: 'Press Start 2P'; src: url(font/press-start-2p.woff2) format('woff2'); font-display: swap; }
@@ -142,6 +159,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 @keyframes debris { to { transform: translateX(-100%); } }
 @keyframes expire { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .2; } }
+@keyframes roll { to { rotate: 360deg; } }
 @keyframes alarm { from { opacity: 0; } to { opacity: .9; } }
 @keyframes swell { to { transform: scale(1.3); } }
 @keyframes pulse { to { transform: scale(1.12); } }

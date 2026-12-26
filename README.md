@@ -22,11 +22,25 @@ Dans la salle d'attente, chaque joueur choisit un robot parmi 8. Un robot ne peu
 
 Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
 
+## Bonus
+
+| Bonus | Effet |
+| --- | --- |
+| Bombe, portée, vitesse | +1 bombe, +1 case de flamme, déplacement plus rapide |
+| Soin | Rend un cœur perdu (reste au sol si on a ses 3 cœurs) |
+| Coup de pied | Avancer contre une bombe la pousse jusqu'au prochain obstacle |
+| Lancer | Espace sur sa bombe la lance à 2 cases |
+
+Une bombe lancée passe au-dessus des caisses et des robots, mais pas des pierres. Sur un robot, elle l'assomme et
+rebondit d'une case ; sur une caisse, elle rebondit jusqu'à la prochaine case libre. Si aucune case ne convient, elle
+retombe aux pieds du lanceur.
+
 ## Organisation
 
 | Fichier | Rôle |
 | --- | --- |
 | `game/game.go` | Règles du jeu, sans réseau ni affichage |
+| `game/moves.go` | Coup de pied, lancer, étourdissement |
 | `game/game_test.go` | Tests des règles (`go test ./...`) |
 | `hub.go` | WebSocket, salle d'attente, chat, boucle à 30 ticks/s |
 | `web/main.js` | Relie réseau, écrans et plateau |

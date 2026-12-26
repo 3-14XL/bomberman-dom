@@ -1,10 +1,12 @@
 // Plateau de jeu : seul endroit qui touche au DOM à chaque image.
 // Volontairement hors du mini-framework : pas de diff à 60 fps, juste des transform.
-const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning', b: 'item bomb-up', f: 'item range-up', s: 'item speed-up' };
+const TILE_CLASS = { '.': 'floor', '#': 'wall', x: 'block', '*': 'block burning', b: 'item bomb-up', f: 'item range-up', s: 'item speed-up',
+  h: 'item heal', k: 'item kick-up', t: 'item throw-up' };
 const DELAY = 2; // retard d'affichage, en ticks, qui absorbe les irrégularités du réseau
 
 // Chargées d'avance : sinon la première explosion s'afficherait en retard.
-const preload = ['flame', 'bomb', 'bomb-hot', 'debris', 'item-bomb', 'item-range', 'item-speed'].map((name) => {
+const preload = ['flame', 'bomb', 'bomb-hot', 'debris', 'item-bomb', 'item-range', 'item-speed',
+  'item-heal', 'item-kick', 'item-throw'].map((name) => {
   const img = new Image();
   img.src = `img/${name}.png`;
   return img;
@@ -18,7 +20,7 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
   root.style.width = `${w * size}px`;
   root.style.height = `${h * size}px`;
 
-  // Seuls les joueurs bougent : eux seuls ont leur propre calque (will-change dans le CSS).
+  // Pour ce qui bouge : les joueurs, et les bombes poussées ou lancées (will-change dans le CSS).
   const move = (node, x, y) => { node.style.transform = `translate(${x * size}px, ${y * size}px)`; };
 
   // Le reste est posé une fois avec left/top et partage le calque du plateau.
@@ -77,6 +79,15 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
     root.append(n);
   }
 
+  // Au sol, .bomb suit la case ; .shell, à l'intérieur, monte de z pendant un lancer.
+  function drawBomb(view, x, y, z) {
+    const at = `${x} ${y} ${z}`;
+    if (view.at === at) return; // bombe immobile : aucune écriture
+    view.at = at;
+    move(view.n, x, y);
+    view.shell.style.translate = z ? `0 ${-z * size}px` : '';
+  }
+
   // Changements ponctuels : appliqués une fois, quand leur tick est affiché.
   function apply(s) {
     for (const { i, t, d, o } of s.tiles) {
@@ -97,24 +108,25 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
     const alive = new Set();
     for (const b of s.bombs) {
       alive.add(b.id);
-      let n = bombs.get(b.id);
-      if (!n) {
-        n = div('bomb');
-        put(n, b.x, b.y);
-        root.append(n);
-        bombs.set(b.id, n);
+      let view = bombs.get(b.id);
+      if (!view) {
+        view = { n: div('bomb'), shell: div('shell'), at: '' };
+        view.n.append(view.shell);
+        root.append(view.n);
+        bombs.set(b.id, view);
       }
+      drawBomb(view, b.x, b.y, b.z);
       // Clignote en rouge pendant la dernière seconde, puis gonfle juste avant d'exploser.
-      const cls = `bomb${b.fuse <= rate ? ' hot' : ''}${b.fuse <= rate * 0.3 ? ' boom' : ''}`;
-      if (n.className !== cls) n.className = cls;
+      const cls = `bomb${b.fuse <= rate ? ' hot' : ''}${b.fuse <= rate * 0.3 ? ' boom' : ''}${b.roll ? ' roll' : ''}${b.z > 0 ? ' air' : ''}`;
+      if (view.n.className !== cls) view.n.className = cls;
     }
-    for (const [id, n] of bombs) if (!alive.has(id)) { n.remove(); bombs.delete(id); }
+    for (const [id, view] of bombs) if (!alive.has(id)) { view.n.remove(); bombs.delete(id); }
 
     for (const p of s.players) {
       const view = players[p.id];
       if (p.lives < view.lives) view.hitUntil = s.tick + rate; // une vie perdue : pose « touché » pendant 1 s
       view.lives = p.lives;
-      const cls = `player r${robots[p.id]} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${s.tick < view.hitUntil ? ' hit' : ''}${p.lives ? '' : ' dead'}`;
+      const cls = `player r${robots[p.id]} ${p.dir}${p.id === you ? ' me' : ''}${p.mv ? ' walk' : ''}${p.safe ? ' safe' : ''}${s.tick < view.hitUntil ? ' hit' : ''}${p.stun ? ' stun' : ''}${p.act ? ` ${p.act}` : ''}${p.lives ? '' : ' dead'}`;
       if (view.cls !== cls) view.n.className = view.cls = cls;
     }
   }
@@ -140,6 +152,12 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
       const b = next.players[i];
       move(players[i].n, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
     });
+    for (const a of prev.bombs) {
+      if (!a.roll && !a.z) continue;
+      const view = bombs.get(a.id);
+      const b = next.bombs.find((n) => n.id === a.id) ?? a;
+      if (view) drawBomb(view, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
+    }
   }
 
   // Nombre d'images réellement affichées pendant la dernière seconde.

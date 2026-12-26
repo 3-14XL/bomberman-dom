@@ -217,21 +217,191 @@ func TestPickedItemHasNoTimer(t *testing.T) {
 	}
 }
 
+func TestHealOnlyWhenHurt(t *testing.T) {
+	g := arena()
+	p := g.Players[0]
+	g.grid[1][1] = ItemH
+	g.Step()
+	if p.Lives != 3 || g.grid[1][1] != ItemH {
+		t.Fatal("à 3 cœurs, le soin doit rester au sol")
+	}
+	p.Lives = 1
+	g.Step()
+	if p.Lives != 2 || g.grid[1][1] != Empty {
+		t.Fatalf("vies = %d, attendu 2", p.Lives)
+	}
+}
+
+// bombOn pose directement une bombe du joueur 0.
+func bombOn(g *Game, x, y, fuse int) *Bomb {
+	b := &Bomb{ID: 50 + len(g.Bombs), X: float64(x), Y: float64(y), rng: 1, Fuse: fuse}
+	g.Bombs = append(g.Bombs, b)
+	return b
+}
+
+func TestKickSlidesToObstacle(t *testing.T) {
+	g := arena()
+	b := bombOn(g, 2, 1, 1000)
+	g.grid[1][8] = Block
+	g.SetDir(0, "right")
+	steps(g, 10)
+	if b.X != 2 {
+		t.Fatal("sans le bonus, la bombe ne doit pas bouger")
+	}
+	g.Players[0].Kick = true
+	steps(g, 40)
+	if b.X != 7 || b.Y != 1 || b.Rolling {
+		t.Fatalf("bombe en (%v, %v), attendu (7, 1) contre la caisse", b.X, b.Y)
+	}
+}
+
+func TestKickStopsAtRobot(t *testing.T) {
+	g := arena()
+	b := bombOn(g, 2, 1, 1000)
+	g.Players[0].Kick = true
+	g.Players[1].X, g.Players[1].Y = 6, 1
+	g.SetDir(0, "right")
+	steps(g, 40)
+	if b.X != 5 || b.Rolling {
+		t.Fatalf("bombe en %v, attendu 5, juste avant le robot", b.X)
+	}
+}
+
+func TestRollingBombExplodesOnNearestCell(t *testing.T) {
+	for fuse := 2; fuse < 25; fuse++ {
+		g := arena()
+		b := bombOn(g, 2, 1, fuse)
+		g.kick(&Player{Kick: true}, cell{2, 1}, dirs["right"])
+		steps(g, fuse)
+		if len(g.Bombs) != 0 {
+			t.Fatal("la bombe devait exploser")
+		}
+		c := b.cell()
+		for _, n := range []cell{c, {c.x - 1, 1}, {c.x + 1, 1}} {
+			if _, ok := g.flames[n]; !ok && g.at(n) != Wall {
+				t.Fatalf("mèche %d : explosion mal centrée sur %v (bombe en %v)", fuse, c, b.X)
+			}
+		}
+		if math.Abs(b.X-float64(c.x)) > 0.5 {
+			t.Fatal("ce n'est pas l'intersection la plus proche")
+		}
+	}
+}
+
+// throwFrom lance une bombe depuis (3,5) vers la droite, après réglage du terrain.
+func throwFrom(setup func(g *Game)) (*Game, *Bomb) {
+	g := arena()
+	p := g.Players[0]
+	p.X, p.Y, p.Dir, p.Throw = 3, 5, "right", true
+	b := bombOn(g, 3, 5, 1000)
+	setup(g)
+	g.WantBomb(0)
+	g.Step()
+	return g, b
+}
+
+func TestThrow(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(g *Game)
+		x     float64
+	}{
+		{"2 cases", func(g *Game) {}, 5},
+		{"par-dessus une caisse", func(g *Game) { g.grid[5][4] = Block }, 5},
+		{"par-dessus un robot", func(g *Game) { g.Players[1].X, g.Players[1].Y = 4, 5 }, 5},
+		{"rebond sur une caisse", func(g *Game) { g.grid[5][5] = Block }, 6},
+		{"rebond sur trois caisses", func(g *Game) { g.grid[5][5], g.grid[5][6], g.grid[5][7] = Block, Block, Block }, 8},
+		{"pierre juste devant", func(g *Game) { g.grid[5][4] = Wall }, 3},
+		{"pierre à l'arrivée", func(g *Game) { g.grid[5][5] = Wall }, 3},
+		{"caisse puis pierre", func(g *Game) { g.grid[5][5], g.grid[5][6] = Block, Wall }, 3},
+		{"robot puis pierre", func(g *Game) { g.Players[1].X, g.Players[1].Y = 5, 5; g.grid[5][6] = Wall }, 3},
+	}
+	for _, c := range cases {
+		g, b := throwFrom(c.setup)
+		steps(g, 60)
+		if b.air != nil || b.X != c.x || b.Y != 5 || b.Z != 0 {
+			t.Errorf("%s : bombe en (%v, %v), attendu (%v, 5)", c.name, b.X, b.Y, c.x)
+		}
+		if g.Players[1].stun > 0 {
+			t.Errorf("%s : le robot ne devait pas être assommé", c.name)
+		}
+	}
+}
+
+func TestThrowStunsAndBounces(t *testing.T) {
+	g, b := throwFrom(func(g *Game) {
+		g.Players[1].X, g.Players[1].Y = 5, 5
+		g.SetDir(1, "right")
+		g.Players[1].Speed = 0
+	})
+	steps(g, throwTicks+hopTicks)
+	p := g.Players[1]
+	if b.X != 6 || b.air != nil {
+		t.Fatalf("la bombe doit rebondir en 6, elle est en %v", b.X)
+	}
+	if !p.Stun || p.Lives != 3 {
+		t.Fatal("le robot doit être assommé, sans perdre de vie")
+	}
+	p.Speed = 3.5
+	g.Step()
+	if p.X != 5 {
+		t.Fatal("un robot assommé ne bouge pas")
+	}
+	steps(g, stunTicks)
+	if p.Stun {
+		t.Fatal("le robot doit se réveiller")
+	}
+}
+
+func TestThrownBombWaitsForLanding(t *testing.T) {
+	g, b := throwFrom(func(g *Game) { g.Bombs[0].Fuse = 4 })
+	steps(g, throwTicks-3)
+	if len(g.Bombs) != 1 || len(g.flames) != 0 {
+		t.Fatal("la bombe ne doit pas exploser en l'air")
+	}
+	steps(g, 4)
+	if len(g.Bombs) != 0 || b.X != 5 {
+		t.Fatal("elle doit exploser en atterrissant")
+	}
+}
+
+func TestThrowNeedsBonus(t *testing.T) {
+	g := arena()
+	g.WantBomb(0)
+	g.Step()
+	g.WantBomb(0)
+	steps(g, 20)
+	if g.Bombs[0].X != 1 || g.Players[0].Act != "" {
+		t.Fatal("sans le bonus, la bombe reste en place")
+	}
+}
+
 // Des joueurs au hasard ne doivent jamais traverser un mur ni faire planter le moteur.
 func TestRandomPlay(t *testing.T) {
 	keys := []string{"up", "down", "left", "right", ""}
 	for seed := int64(0); seed < 60; seed++ {
 		g, r := New(4, seed), rand.New(rand.NewSource(seed))
+		for _, p := range g.Players {
+			p.Kick, p.Throw, p.Lives = true, true, 99
+		}
 		for i := 0; i < 3000; i++ {
 			for id := range g.Players {
 				if r.Intn(8) == 0 {
 					g.SetDir(id, keys[r.Intn(5)])
 				}
-				if r.Intn(60) == 0 {
+				if r.Intn(20) == 0 {
 					g.WantBomb(id)
 				}
 			}
 			g.Step()
+			for _, b := range g.Bombs {
+				if k := g.at(b.cell()); b.air == nil && (k == Wall || k == Block || k == Burning) {
+					t.Fatalf("seed %d tick %d : bombe dans %c", seed, i, k)
+				}
+				if b.air == nil && !b.Rolling && (b.X != math.Round(b.X) || b.Y != math.Round(b.Y)) {
+					t.Fatalf("seed %d : bombe arrêtée hors du quadrillage", seed)
+				}
+			}
 			for _, p := range g.Players {
 				c := p.cell()
 				if k := g.grid[c.y][c.x]; k == Wall || k == Block || k == Burning {

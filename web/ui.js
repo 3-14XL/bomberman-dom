@@ -70,12 +70,18 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
   RobotPicker({ lobby, me }, actions),
   h('p', { class: 'status' }, status(lobby)),
   h('p', { class: 'help' }, 'Flèches ou ZQSD : choisir son robot, puis se déplacer en jeu'),
-  h('p', { class: 'help' }, 'Espace : poser une bombe'));
+  h('p', { class: 'help' }, 'Espace : poser une bombe'),
+  h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'));
+
+const SKILLS = { k: ['kick-up', 'Coup de pied'], t: ['throw-up', 'Lancer de bombe'] };
 
 // #board n'a pas d'enfant ici : le framework n'y touche jamais, board.js s'en occupe.
-const GamePage = ({ nicks, robots, you, hud, end }, { boardReady, boardGone }) => h('div', { id: 'game' },
+const GamePage = ({ nicks, robots, you, hud, skills, end }, { boardReady, boardGone }) => h('div', { id: 'game' },
   h('div', { id: 'hud' }, nicks.map((nick, i) => h('div', { key: nick, class: `r${robots[i]}` },
-    h('b', {}, i === you ? `${nick} (toi)` : nick),
+    h('b', {}, i === you ? `${nick} (toi)` : nick,
+      [...skills.split(' ')[i] ?? ''].map((s) => SKILLS[s] && h('i', {
+        key: s, class: `skill item ${SKILLS[s][0]}`, role: 'img', 'aria-label': SKILLS[s][1], title: SKILLS[s][1],
+      }))),
     h('span', {}, hud[i])))),
   h('div', {
     id: 'board',

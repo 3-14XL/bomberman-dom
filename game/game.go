@@ -30,6 +30,7 @@ const (
 
 	blockChance = 0.75
 	dropChance  = 0.35
+	dropTable   = "bbbbffffssshhkktt" // plus une lettre revient, plus le bonus est fréquent
 )
 
 // Une case est représentée par un caractère, envoyé tel quel au client.
@@ -41,6 +42,9 @@ const (
 	ItemB   = 'b' // +1 bombe
 	ItemF   = 'f' // +1 portée
 	ItemS   = 's' // + vitesse
+	ItemH   = 'h' // soin : rend un cœur perdu
+	ItemK   = 'k' // coup de pied
+	ItemT   = 't' // lancer de bombe
 )
 
 type Player struct {
@@ -53,20 +57,33 @@ type Player struct {
 	Bombs  int     `json:"bombs"`
 	Range  int     `json:"range"`
 	Speed  float64 `json:"speed"`
-	Safe   bool    `json:"safe"` // invulnérable
+	Safe   bool    `json:"safe"`  // invulnérable
+	Kick   bool    `json:"kick"`  // sait pousser les bombes
+	Throw  bool    `json:"throw"` // sait lancer les bombes
+	Stun   bool    `json:"stun"`  // assommé
+	Act    string  `json:"act"`   // geste en cours : "kick", "throw" ou ""
 
 	input    string
 	wantBomb bool
 	invuln   int
+	stun     int
+	lock     int // immobile pendant un lancer
+	actTicks int
 }
 
 type Bomb struct {
-	ID    int `json:"id"`
-	X     int `json:"x"`
-	Y     int `json:"y"`
+	ID      int     `json:"id"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	Z       float64 `json:"z"`    // hauteur, en cases, pendant un lancer
+	Rolling bool    `json:"roll"` // poussée d'un coup de pied
+	Fuse    int     `json:"fuse"` // ticks restants avant l'explosion
+
 	owner int
 	rng   int
-	Fuse  int `json:"fuse"` // ticks restants avant l'explosion
+	dir   cell
+	next  cell    // case vers laquelle elle roule
+	air   *flight // nil au sol
 }
 
 type cell struct{ x, y int }
@@ -143,12 +160,17 @@ func (g *Game) Step() {
 	g.Tick++
 	g.expire()
 	for _, p := range g.Players {
+		p.tickTimers()
 		if p.Lives > 0 {
-			g.move(p)
-			g.pickup(p)
-			if p.wantBomb {
-				g.placeBomb(p)
+			if p.stun == 0 && p.lock == 0 {
+				g.move(p)
+				if p.wantBomb {
+					g.useBomb(p)
+				}
+			} else {
+				p.Moving = false
 			}
+			g.pickup(p)
 		}
 		p.wantBomb = false
 	}
@@ -167,7 +189,7 @@ func (g *Game) expire() {
 			delete(g.burning, c)
 			t := byte(Empty)
 			if g.rnd.Float64() < dropChance {
-				t = "bfs"[g.rnd.Intn(3)]
+				t = dropTable[g.rnd.Intn(len(dropTable))]
 			}
 			g.set(c, t)
 			if t != Empty {
@@ -226,6 +248,7 @@ func (g *Game) move(p *Player) {
 	if g.solid(at(here+step, lane)) {
 		// Bloqué : on peut au mieux rejoindre le centre de la case actuelle.
 		if (float64(here)-*along)*float64(step) <= 0 {
+			g.kick(p, at(here+step, lane), d)
 			return
 		}
 		if (next-float64(here))*float64(step) > 0 {
@@ -240,7 +263,7 @@ func (g *Game) solid(c cell) bool {
 	case Wall, Block, Burning:
 		return true
 	}
-	return g.bombAt(c) != nil
+	return g.bombBlocks(c)
 }
 
 func (g *Game) pickup(p *Player) {
@@ -252,10 +275,28 @@ func (g *Game) pickup(p *Player) {
 		p.Range = min(p.Range+1, MaxRange)
 	case ItemS:
 		p.Speed = min(p.Speed+SpeedStep, MaxSpeed)
+	case ItemH:
+		if p.Lives == StartLives {
+			return // aucun cœur à rendre : le bonus reste au sol
+		}
+		p.Lives++
+	case ItemK:
+		p.Kick = true
+	case ItemT:
+		p.Throw = true
 	default:
 		return
 	}
 	g.set(c, Empty)
+}
+
+// useBomb pose une bombe, ou lance celle qui est déjà sous le joueur s'il a le bonus.
+func (g *Game) useBomb(p *Player) {
+	if b := g.bombAt(p.cell()); b != nil && p.Throw && !b.Rolling {
+		g.throw(p, b)
+		return
+	}
+	g.placeBomb(p)
 }
 
 func (g *Game) placeBomb(p *Player) {
@@ -265,18 +306,27 @@ func (g *Game) placeBomb(p *Player) {
 			placed++
 		}
 	}
-	if placed >= p.Bombs || g.bombAt(c) != nil {
+	if placed >= p.Bombs || g.bombBlocks(c) {
 		return
 	}
 	g.nextID++
-	g.Bombs = append(g.Bombs, &Bomb{ID: g.nextID, X: c.x, Y: c.y, owner: p.ID, rng: p.Range, Fuse: fuseTicks})
+	g.Bombs = append(g.Bombs, &Bomb{ID: g.nextID, X: float64(c.x), Y: float64(c.y), owner: p.ID, rng: p.Range, Fuse: fuseTicks})
 }
 
 func (g *Game) stepBombs() {
 	var due []*Bomb
 	kept := g.Bombs[:0:0]
 	for _, b := range g.Bombs {
+		switch {
+		case b.air != nil:
+			g.fly(b)
+		case b.Rolling:
+			g.slide(b)
+		}
 		b.Fuse--
+		if b.air != nil {
+			b.Fuse = max(b.Fuse, 1) // jamais d'explosion en l'air : elle attend l'atterrissage
+		}
 		if b.Fuse <= 0 {
 			due = append(due, b)
 		} else {
@@ -289,13 +339,18 @@ func (g *Game) stepBombs() {
 	}
 }
 
+// explode part de l'intersection la plus proche, même si la bombe roulait entre deux cases.
 func (g *Game) explode(b *Bomb) {
 	end := g.Tick + flameTicks
-	g.flames[cell{b.X, b.Y}] = end
+	center := b.cell()
+	g.flames[center] = end
+	if _, onItem := g.items[center]; onItem {
+		g.set(center, Empty) // la bombe avait roulé ou atterri sur un bonus
+	}
 	for _, name := range []string{"up", "down", "left", "right"} {
 		d := dirs[name]
 		for i := 1; i <= b.rng; i++ {
-			c := cell{b.X + d.x*i, b.Y + d.y*i}
+			c := cell{center.x + d.x*i, center.y + d.y*i}
 			t := g.grid[c.y][c.x]
 			if t == Wall || t == Burning {
 				break
@@ -394,14 +449,27 @@ func (g *Game) set(c cell, t byte) {
 	delete(g.items, c)
 }
 
+// bombAt renvoie la bombe au sol dans cette case. Une bombe en l'air n'est dans aucune case.
 func (g *Game) bombAt(c cell) *Bomb {
 	for _, b := range g.Bombs {
-		if b.X == c.x && b.Y == c.y {
+		if b.air == nil && b.cell() == c {
 			return b
 		}
 	}
 	return nil
 }
+
+// bombBlocks : une bombe qui roule occupe aussi la case où elle entre.
+func (g *Game) bombBlocks(c cell) bool {
+	for _, b := range g.Bombs {
+		if b.air == nil && (b.cell() == c || (b.Rolling && b.next == c)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Bomb) cell() cell { return cell{round(b.X), round(b.Y)} }
 
 func (p *Player) cell() cell { return cell{round(p.X), round(p.Y)} }
 

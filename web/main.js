@@ -14,6 +14,7 @@ const store = createStore({
   robots: [], // robot de chaque joueur
   you: -1,
   hud: [], // une ligne de texte par joueur
+  skills: '', // pouvoirs par joueur : k (pied) et t (lancer), par exemple « k- -t »
   end: '', // message de fin de partie
   chat: [], // { id, from, text }
 });
@@ -56,13 +57,14 @@ const handlers = {
   lobby(m) { if (store.get().me) store.set({ page: 'lobby', lobby: m }); },
   start(m) {
     startInfo = m;
-    store.set({ page: 'game', nicks: m.nicks, robots: m.robots, you: m.you, end: '', hud: m.nicks.map(() => '') });
+    store.set({ page: 'game', nicks: m.nicks, robots: m.robots, you: m.you, end: '', hud: m.nicks.map(() => ''), skills: '' });
   },
   state(m) {
     if (!board) return;
     board.push(m); // 30 fois par seconde : directement au plateau, sans rendu du framework
     const hud = m.players.map(describe);
-    if (hud.join() !== store.get().hud.join()) store.set({ hud });
+    const skills = m.players.map((p) => (p.kick ? 'k' : '-') + (p.throw ? 't' : '-')).join(' ');
+    if (hud.join() !== store.get().hud.join() || skills !== store.get().skills) store.set({ hud, skills });
   },
   end(m) {
     if (board) store.set((s) => ({ end: m.winner < 0 ? 'Égalité !' : `${s.nicks[m.winner]} gagne !` }));

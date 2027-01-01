@@ -16,28 +16,54 @@ go run . -wait 2s -countdown 1s
 
 Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
 
-L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du pseudo.
+L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du pseudo, puis au menu :
+
+- **Créer une partie publique** : tout le monde la voit dans la liste du menu.
+- **Créer une partie privée** : elle n'est pas dans la liste, il faut son code pour entrer.
+- **Rejoindre une partie** : avec son code, ou en cliquant dans la liste des parties publiques.
+
+Plusieurs parties peuvent se jouer en même temps. Une partie disparaît quand son dernier joueur la quitte.
 
 Le premier joueur choisit la taille de la salle (2, 3 ou 4). Ensuite, chaque joueur choisit un robot parmi 8 et le
 valide. Un robot ne peut être pris qu'une fois.
 
 Le premier joueur peut aussi remplir les places libres avec des **IA**, et donc jouer seul contre elles. Une IA est
-toujours prête et cède son robot si un joueur le veut.
+toujours prête et cède son robot si un joueur le veut. Ce n'est possible que dans une partie privée.
 
 Chaque IA a son niveau : facile, normal (par défaut), difficile ou extrême. Une nouvelle IA reprend le dernier niveau
 choisi, et les niveaux sont gardés d'une partie à l'autre. Les réglages sont dans `skills`, au début de `game/bot.go`.
 
-La partie démarre de deux façons :
+Chaque joueur, sauf le premier, a 20 s pour valider son robot. Passé ce délai, son robot actuel est validé d'office.
+Annuler sa validation redonne 20 s. Dans une partie publique, le premier joueur a aussi 20 s dès que la salle est
+complète, en même temps que le dernier arrivé.
 
-- **Tous les robots sont validés** et la salle est complète : décompte de 10 s, sans attendre les 20 s.
-- **Sinon, délais du sujet** : 20 s d'attente à partir de 2 joueurs, puis 10 s. À 4 joueurs, les 10 s démarrent aussitôt.
+Le décompte de 10 s démarre :
 
-Ces délais ne comptent que les humains : seul contre des IA, la partie attend la validation.
+- **Partie publique** : quand la salle est complète et que le dernier joueur a validé. On ne peut pas y ajouter d'IA. Un
+  chrono compte le temps d'attente, de la validation du joueur jusqu'à ce que la salle soit complète. Si quelqu'un part
+  pendant le décompte, il s'arrête et l'attente reprend.
+- **Partie privée** : 20 s après l'arrivée du dernier joueur, à partir de 2 joueurs. Chaque arrivée relance ces 20 s. Des
+  IA prennent alors les places encore libres. Si la salle est complète et que tous ont validé, il démarre aussitôt.
 
-Le décompte à l'écran est le même dans les deux cas. Il n'y en a jamais qu'un : s'il est déjà lancé,
-valider ne le relance pas.
+Seul contre des IA, la partie attend la validation du joueur.
+
+Le décompte à l'écran est le même dans les deux cas. Il n'y en a jamais qu'un.
+
+Dès que le décompte de 10 s est lancé, plus rien ne se change : robot, validation, nombre de joueurs, IA. On ne peut plus
+quitter la salle non plus. Le chat et la copie du code restent possibles.
 
 Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
+
+À la création de la partie, le serveur tire un code de 5 caractères (lettres capitales et chiffres). Dans une
+partie privée, il s'affiche au-dessus du chat et un clic le copie ; une partie publique ne le montre pas.
+
+## Déconnexion
+
+Un joueur déconnecté en pleine partie est remplacé par une IA de niveau normal, et les autres sont prévenus (annonce,
+chat et mention « IA » dans le bandeau). La page se reconnecte seule : le joueur retrouve son robot avec ses vies et ses
+bonus du moment. Il peut aussi recharger la page, ou la rouvrir dans le même navigateur.
+
+Sa place est gardée jusqu'à la fin de la partie. Si plus aucun humain n'est connecté, la partie s'arrête au bout de 20 s.
 
 ## Bonus
 
@@ -62,8 +88,9 @@ retombe aux pieds du lanceur.
 | `game/moves.go` | Coup de pied, lancer, étourdissement |
 | `game/bot.go` | Robots IA : prévision du feu, chemins sûrs, choix d'un objectif |
 | `game/game_test.go` | Tests des règles (`go test ./...`) |
-| `hub.go` | WebSocket, salle d'attente, chat, boucle à 30 ticks/s |
-| `hub_test.go` | Tests de la salle d'attente et des délais |
+| `server.go` | WebSocket, pseudo, menu, liste des salles, boucle à 30 ticks/s |
+| `hub.go` | Une salle : attente, robots, chat, partie en cours |
+| `server_test.go`, `hub_test.go` | Tests du menu, des salles et des délais |
 | `web/main.js` | Relie réseau, écrans et plateau |
 | `web/ui.js` | Écrans, chat, HUD : **à réécrire avec le mini-framework** |
 | `web/board.js` | Plateau, interpolation à 60 fps, mesure des images |

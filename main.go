@@ -18,8 +18,8 @@ func main() {
 	countdown := flag.Duration("countdown", 10*time.Second, "compte à rebours avant la partie")
 	flag.Parse()
 
-	h := newHub(*wait, *countdown)
-	go h.run()
+	s := newServer(*wait, *countdown)
+	go s.run()
 
 	web, err := fs.Sub(files, "web")
 	if err != nil {
@@ -28,7 +28,7 @@ func main() {
 
 	http.Handle("/", http.FileServer(http.FS(web)))
 	http.Handle("/mini-framework/", http.FileServer(http.FS(files)))
-	http.HandleFunc("/ws", h.serveWS)
+	http.HandleFunc("/ws", s.serveWS)
 
 	log.Printf("Serveur prêt sur %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, nil))

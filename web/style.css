@@ -3,6 +3,9 @@
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; background: #14212a; color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
 #app { display: flex; gap: 16px; justify-content: center; align-items: flex-start; padding: 12px; flex-wrap: wrap; }
+/* Logo en haut de toutes les pages après le pseudo. Hauteur fixe : le plateau se place dessous sans attendre l'image. */
+.banner { flex: 0 0 100%; text-align: center; }
+.banner img { height: clamp(40px, 9vh, 76px); display: block; margin: 0 auto; }
 #screen { position: relative; }
 
 h1 { margin: 0 0 12px; font-size: 26px; }
@@ -22,7 +25,12 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 /* Couleur de chaque robot, pour les noms et le bandeau. */
 .r0 { --c: #ff6a50; } .r1 { --c: #45b8ff; } .r2 { --c: #ffcc40; } .r3 { --c: #b284f6; }
 .r4 { --c: #a6a858; } .r5 { --c: #ecf1f6; } .r6 { --c: #6b7288; } .r7 { --c: #fc8ec2; }
-#chat { width: 250px; background: var(--panel); border-radius: 10px; padding: 12px; }
+#side { width: 250px; display: grid; gap: 12px; }
+.room-code { padding: 12px; background: var(--panel); border-radius: 10px; }
+.room-code button, .clock { padding: 4px 0 6px .12em; background: none; text-align: center; text-shadow: 4px 4px 0 #000; font: 38px 'Press Start 2P', monospace; color: #ffd23f; }
+.room-code button:hover { color: #ffe37e; }
+.copied { float: right; font-size: 13px; color: #6fe09a; }
+#chat { background: var(--panel); border-radius: 10px; padding: 12px; }
 #chat .log { height: 260px; overflow-y: auto; margin-bottom: 8px; overflow-wrap: anywhere; font-size: 14px; }
 #chat p { margin: 0 0 4px; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: #0a1218b0; z-index: 5; }
@@ -34,7 +42,7 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 /* En-tête à la couleur du robot, pseudo détouré avec la couleur du fond du bandeau. */
 #hud b { display: block; padding: 3px 8px; font-size: 14px; color: #fff; background: var(--c); -webkit-text-stroke: 3px var(--panel); paint-order: stroke fill; }
 .skill { position: relative; display: inline-block; width: 20px; height: 20px; margin: -2px 0 -4px 5px; }
- #hud span { display: block; padding: 3px 8px 5px; white-space: pre-wrap; }
+ #hud span { display: block; min-height: 44px; padding: 3px 8px 5px; white-space: pre-wrap; }
 
 /* contain isole le plateau : ses changements ne recalculent pas le reste de la page. */
 #board { position: relative; overflow: hidden; background: #67a454 url(img/grass.png) 0 0 / calc(var(--t) * 2) auto; contain: strict; }
@@ -202,3 +210,31 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 @keyframes pulse { to { transform: scale(1.12); } }
 @keyframes blink { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: .5; } }
 @keyframes walk { to { transform: translateX(-100%); } }
+
+/* Menu : créer ou rejoindre une partie. */
+.card.menu { width: min(460px, 92vw); }
+.menu .logo img { width: auto; max-width: 100%; height: clamp(70px, 20vh, 170px); margin: 0 auto; }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kinds button { display: grid; gap: 4px; padding: 14px 6px; background: #14212a; color: var(--ink); border: 2px solid #34495a; }
+.kinds button:hover, .kinds button:focus { border-color: #ffd23f; background: #2b4150; }
+.kinds strong { font-size: 20px; color: #ffd23f; }
+.kinds span { font-size: 14px; font-weight: 400; color: #b7c4cc; }
+.enter { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.enter input { min-width: 0; text-transform: uppercase; letter-spacing: .2em; font-weight: 700; }
+.card .rooms { max-height: 176px; overflow-y: auto; }
+.card .rooms li:not(.free) { padding: 0; }
+.card .rooms li::before { content: none; }
+.rooms button { display: flex; justify-content: space-between; gap: 12px; background: #14212a; color: var(--ink); border: 2px solid #34495a; }
+.rooms button:hover, .rooms button:focus { border-color: #ffd23f; background: #2b4150; }
+
+/* Annonce : un joueur est déconnecté ou de retour. */
+.notice { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: 92vw; padding: 10px 18px; background: #ffd23f; color: #221c00; font-weight: 700; border: 3px solid #140c22; border-radius: 8px; z-index: 6; visibility: hidden; }
+.notice.on { visibility: visible; }
+#chat em { color: #ffd23f; }
+
+/* Même hauteur que le chrono, pour que le chat ne bouge pas à la validation. */
+.clock { height: 48px; line-height: 38px; white-space: nowrap; }
+.clock.choosing { font-size: 17px; line-height: 38px; text-shadow: 2px 2px 0 #000; }
+
+.validate:disabled { cursor: not-allowed; }
+.validate:disabled:not(.done) { opacity: .35; }

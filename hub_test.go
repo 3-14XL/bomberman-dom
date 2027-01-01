@@ -13,9 +13,8 @@ func room(n, size int) (*hub, []*client) {
 	h := newHub(20*time.Second, 10*time.Second)
 	var cs []*client
 	for i := 0; i < n; i++ {
-		c := &client{send: make(chan []byte, 10000), id: -1}
-		h.clients[c] = true
-		h.addPlayer(c, fmt.Sprintf("J%d", i+1))
+		c := &client{nick: fmt.Sprintf("J%d", i+1), send: make(chan []byte, 10000), id: -1}
+		h.addPlayer(c)
 		cs = append(cs, c)
 		if i == 0 && size > 0 {
 			h.chooseSize(c, size)
@@ -35,11 +34,14 @@ func expect(t *testing.T, h *hub, phase string, left int) {
 func pass(h *hub, d time.Duration) {
 	h.deadline = h.deadline.Add(-d)
 	h.resume.deadline = h.resume.deadline.Add(-d)
+	for _, p := range h.players {
+		p.limit = p.limit.Add(-d)
+	}
 	h.update(time.Now())
 }
 
 func TestSubjectTimersWithTwoPlayers(t *testing.T) {
-	h, _ := room(2, 4)
+	h, _ := room(2, 2)
 	expect(t, h, "waiting", 20)
 	pass(h, 20*time.Second)
 	expect(t, h, "countdown", 10)
@@ -49,11 +51,98 @@ func TestSubjectTimersWithTwoPlayers(t *testing.T) {
 	}
 }
 
-func TestSubjectTimersWithFourPlayers(t *testing.T) {
-	h, _ := room(3, 4)
-	expect(t, h, "waiting", 20)
-	h, _ = room(4, 4)
-	expect(t, h, "countdown", 10)
+// Partie privée : chaque arrivée relance les 20 s, même la quatrième.
+func TestLastArrivalRestartsPrivateTimer(t *testing.T) {
+	h, _ := room(2, 4)
+	for _, nick := range []string{"J3", "J4"} {
+		pass(h, 15*time.Second)
+		expect(t, h, "waiting", 5)
+		h.addPlayer(&client{nick: nick, send: make(chan []byte, 10000), id: -1})
+		expect(t, h, "waiting", 20)
+	}
+	pass(h, 20*time.Second)
+	if h.secondsLeft() != 10 {
+		t.Fatal("les 10 s partent 20 s après la dernière arrivée")
+	}
+}
+
+// Chacun a 20 s pour valider, sauf le premier joueur.
+func TestEachPlayerHasHisOwnLimit(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		h, cs := room(1, 4)
+		h.public = public
+		add := func(nick string) *client {
+			c := &client{nick: nick, send: make(chan []byte, 10000), id: -1}
+			h.addPlayer(c)
+			return c
+		}
+		pass(h, time.Minute)
+		b := add("B")
+		pass(h, 12*time.Second)
+		c := add("C")
+		if got := fmt.Sprint(h.times()); got != "[0 8 20]" {
+			t.Fatalf("délais %s, attendu [0 8 20]", got)
+		}
+		pass(h, 8*time.Second)
+		if !b.ready || c.ready || cs[0].ready {
+			t.Fatal("seul B a dépassé son délai")
+		}
+		h.setReady(b, false)
+		if b.ready || h.times()[1] != 20 {
+			t.Fatal("après une annulation, un nouveau délai de 20 s")
+		}
+	}
+}
+
+func TestLimitsWaitForTheSize(t *testing.T) {
+	h, cs := room(2, 0)
+	pass(h, time.Minute)
+	if cs[1].ready {
+		t.Fatal("on ne peut pas valider avant le choix du nombre de joueurs")
+	}
+	h.chooseSize(cs[0], 3)
+	if h.times()[1] != 20 {
+		t.Fatal("le délai part au choix du nombre de joueurs")
+	}
+}
+
+// Partie publique : les 10 s attendent la validation du dernier joueur. Le premier n'a de délai qu'une fois
+// la salle complète, le même que celui du dernier arrivé.
+func TestPublicCountdownNeedsEveryValidation(t *testing.T) {
+	h, cs := room(1, 3)
+	h.public = true
+	add := func(nick string) *client {
+		c := &client{nick: nick, send: make(chan []byte, 10000), id: -1}
+		h.addPlayer(c)
+		return c
+	}
+	b := add("B")
+	pass(h, time.Minute)
+	if cs[0].ready || !b.ready {
+		t.Fatal("salle incomplète : pas de limite pour le premier joueur")
+	}
+	c := add("C")
+	if got := fmt.Sprint(h.times()); got != "[20 0 20]" {
+		t.Fatalf("délais %s, attendu [20 0 20]", got)
+	}
+	h.setReady(c, true)
+	pass(h, 19*time.Second)
+	expect(t, h, "idle", 0)
+	pass(h, time.Second)
+	if !cs[0].ready {
+		t.Fatal("le premier joueur est validé d'office")
+	}
+	expect(t, h, "ready", 10)
+}
+
+func TestShrinkingPublicRoomGivesHostFullLimit(t *testing.T) {
+	h, cs := room(2, 3)
+	h.public, h.phase = true, "idle"
+	pass(h, time.Minute)
+	h.chooseSize(cs[0], 2)
+	if h.times()[0] != 20 {
+		t.Fatal("la salle vient d'être complète : le premier joueur a 20 s")
+	}
 }
 
 func TestNothingStartsBeforeSizeIsChosen(t *testing.T) {
@@ -88,11 +177,7 @@ func TestAllReadyStartsCountdown(t *testing.T) {
 			}
 			h.setReady(c, true)
 		}
-		if size == maxPlayers { // à 4, le décompte était déjà lancé par l'arrivée du dernier
-			expect(t, h, "countdown", 10)
-		} else {
-			expect(t, h, "ready", 10)
-		}
+		expect(t, h, "ready", 10)
 		pass(h, 10*time.Second)
 		if h.phase != "playing" {
 			t.Fatal("la partie doit commencer")
@@ -117,19 +202,24 @@ func TestReadyNeedsAFullRoom(t *testing.T) {
 	expect(t, h, "waiting", 20)
 }
 
-func TestCancelReadyResumesTimer(t *testing.T) {
+func TestLeavingDuringReadyResumesTimer(t *testing.T) {
 	h, cs := room(2, 2)
 	pass(h, 5*time.Second)
 	h.setReady(cs[0], true)
 	h.setReady(cs[1], true)
 	expect(t, h, "ready", 10)
 	pass(h, time.Second)
-	h.setReady(cs[1], false)
-	expect(t, h, "waiting", 14)
-
-	h.setReady(cs[1], true)
 	h.remove(cs[1])
 	expect(t, h, "idle", 0)
+
+	h, cs = room(3, 3)
+	pass(h, 5*time.Second)
+	for _, c := range cs {
+		h.setReady(c, true)
+	}
+	pass(h, time.Second)
+	h.remove(cs[2])
+	expect(t, h, "waiting", 14)
 }
 
 func TestReadyLocksRobot(t *testing.T) {
@@ -179,9 +269,6 @@ func TestSoloAgainstBots(t *testing.T) {
 	expect(t, h, "idle", 0) // les délais du sujet ne concernent que les humains
 	h.setReady(cs[0], true)
 	expect(t, h, "ready", 10)
-	h.setReady(cs[0], false)
-	expect(t, h, "idle", 0)
-	h.setReady(cs[0], true)
 	pass(h, 10*time.Second)
 	if h.phase != "playing" || len(h.game.Players) != 4 {
 		t.Fatal("la partie doit commencer à 4")
@@ -244,7 +331,6 @@ func TestBotsLeaveWithLastHuman(t *testing.T) {
 	h, cs := room(1, 2)
 	h.addBot(cs[0])
 	h.setReady(cs[0], true)
-	pass(h, 10*time.Second)
 	h.remove(cs[0])
 	if h.phase != "idle" || len(h.players) != 0 || h.size != 0 || h.game != nil {
 		t.Fatal("la salle doit être libérée")
@@ -315,5 +401,109 @@ func TestOnlyHostSetsLevels(t *testing.T) {
 	h.setBotLevel(cs[1], h.players[2].nick, game.Easy)
 	if h.players[2].level != game.Normal {
 		t.Fatal("seul le premier joueur règle les niveaux")
+	}
+}
+
+func TestCountdownFillsRoomWithBots(t *testing.T) {
+	h, cs := room(2, 4)
+	h.botLevel = 2
+	pass(h, 19*time.Second)
+	if len(h.players) != 2 {
+		t.Fatal("pas d'IA ajoutée pendant les 20 s d'attente")
+	}
+	pass(h, time.Second)
+	expect(t, h, "countdown", 10)
+	if len(h.players) != 4 || h.humans() != 2 || h.players[2].level != 2 {
+		t.Fatalf("%d joueurs dont %d humains, attendu 4 dont 2", len(h.players), h.humans())
+	}
+
+	h.removeBot(cs[0], h.players[2].nick)
+	if len(h.players) != 4 {
+		t.Fatal("une IA ne se retire pas pendant le décompte")
+	}
+	pass(h, 10*time.Second)
+	if h.phase != "playing" || len(h.game.Players) != 4 {
+		t.Fatal("la partie doit commencer à 4")
+	}
+}
+
+func TestBotReplacesHumanWhoLeavesDuringCountdown(t *testing.T) {
+	h, cs := room(3, 3)
+	pass(h, 20*time.Second)
+	pass(h, 4*time.Second)
+	h.remove(cs[2])
+	expect(t, h, "countdown", 6)
+	if len(h.players) != 3 || h.humans() != 2 {
+		t.Fatal("une IA doit prendre la place libérée")
+	}
+}
+
+func TestPublicRoomWaitsUntilFull(t *testing.T) {
+	h, cs := room(0, 0)
+	h.public = true
+	add := func(nick string) {
+		c := &client{nick: nick, send: make(chan []byte, 10000), id: -1}
+		h.addPlayer(c)
+		cs = append(cs, c)
+	}
+	add("A")
+	h.chooseSize(cs[0], 3)
+	add("B")
+	h.setReady(cs[0], true)
+	h.setReady(cs[1], true)
+	pass(h, time.Minute)
+	expect(t, h, "idle", 0)
+	if len(h.players) != 2 {
+		t.Fatal("aucune IA ne doit arriver d'elle-même")
+	}
+
+	add("C")
+	expect(t, h, "idle", 0)
+	h.setReady(cs[2], true)
+	expect(t, h, "ready", 10)
+	h.remove(cs[2])
+	expect(t, h, "idle", 0)
+	if len(h.players) != 2 {
+		t.Fatal("la place libérée attend un joueur, pas une IA")
+	}
+
+	h.addBot(cs[0])
+	if len(h.players) != 2 {
+		t.Fatal("pas d'IA dans une partie publique")
+	}
+	if h.lobby()["code"] != "" {
+		t.Fatal("pas de code affiché pour une partie publique")
+	}
+	add("D")
+	h.setReady(cs[3], true)
+	expect(t, h, "ready", 10)
+	pass(h, 10*time.Second)
+	if h.phase != "playing" {
+		t.Fatal("la partie doit commencer une fois complète")
+	}
+}
+
+func TestNothingChangesDuringCountdown(t *testing.T) {
+	for _, phase := range []string{"countdown", "ready"} {
+		h, cs := room(2, 3)
+		h.addBot(cs[0])
+		if phase == "ready" {
+			h.setReady(cs[0], true)
+			h.setReady(cs[1], true)
+		} else {
+			pass(h, 20*time.Second)
+		}
+		expect(t, h, phase, 10)
+
+		before := fmt.Sprint(h.lobby())
+		h.chooseRobot(cs[1], 7)
+		h.setReady(cs[0], phase == "countdown")
+		h.chooseSize(cs[0], 4)
+		h.setBotLevel(cs[0], h.players[2].nick, 3)
+		h.removeBot(cs[0], h.players[2].nick)
+		h.addBot(cs[0])
+		if after := fmt.Sprint(h.lobby()); after != before {
+			t.Fatalf("%s : la salle a changé\n%s\n%s", phase, before, after)
+		}
 	}
 }

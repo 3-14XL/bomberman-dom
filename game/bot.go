@@ -67,6 +67,12 @@ func (g *Game) AddBot(id, level int) {
 	g.bots[id] = &bot{skill: skills[level], avoid: map[cell]int{}}
 }
 
+// RemoveBot rend son robot à un joueur.
+func (g *Game) RemoveBot(id int) {
+	delete(g.bots, id)
+	g.Players[id].input = ""
+}
+
 // ThinkBots choisit les commandes de tous les robots IA pour le prochain tick.
 func (g *Game) ThinkBots() {
 	for _, p := range g.Players {

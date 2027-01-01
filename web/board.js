@@ -15,7 +15,14 @@ const preload = ['flame', 'bomb', 'bomb-hot', 'debris', 'item-bomb', 'item-range
 const div = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 
 export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
-  const size = Math.max(24, Math.min(56, Math.floor(Math.min(innerWidth / w, (innerHeight - 110) / h))));
+  // Plus grande case qui laisse tout le plateau visible sous le logo et le bandeau des joueurs.
+  // Le bandeau prend la largeur du plateau et peut se replier : on remesure jusqu'à ce que ça tienne.
+  scrollTo(0, 0);
+  let size = Math.min(56, Math.floor((innerWidth - 24) / w));
+  for (; size > 24; size--) {
+    root.style.width = `${w * size}px`;
+    if (root.getBoundingClientRect().top + h * size <= innerHeight - 12) break;
+  }
   root.style.setProperty('--t', `${size}px`);
   root.style.width = `${w * size}px`;
   root.style.height = `${h * size}px`;

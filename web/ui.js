@@ -26,13 +26,15 @@ h('button', {}, 'Rejoindre'),
 h('p', { class: 'error', role: 'alert' }, error));
 
 // Aucune durée ici : le seul décompte visible est le grand chiffre (voir Count).
-const status = ({ phase, nicks, size }) => ({
+const status = ({ phase, nicks, size, bots }) => ({
   waiting: nicks.length === size
     ? 'Validez vos robots pour commencer'
     : "En attente d'autres joueurs, la partie démarrera bientôt",
   countdown: 'La partie va commencer !',
   ready: 'Tout le monde est prêt !',
-}[phase] ?? "En attente d'un autre joueur");
+}[phase] ?? (nicks.length < size
+  ? "En attente d'autres joueurs"
+  : `Valide ton robot pour affronter ${bots.filter(Boolean).length > 1 ? 'les IA' : "l'IA"}`));
 
 // Le même décompte, qu'il vienne de la fin de l'attente ou de la validation de tous les robots.
 // Un nouvel élément à chaque seconde (key) relance l'animation du chiffre.
@@ -42,7 +44,7 @@ const Count = ({ phase, left }) => (phase === 'countdown' || phase === 'ready')
 // Le premier arrivé choisit la taille de la salle ; les autres patientent.
 export function viewOf({ page, lobby, me, editSize }) {
   if (page !== 'lobby') return page;
-  const host = lobby.nicks[0] === me;
+  const host = lobby.host === me;
   if (host && (!lobby.size || editSize)) return 'size';
   return lobby.size ? 'lobby' : 'waitSize';
 }
@@ -62,9 +64,12 @@ const SizePage = ({ lobby }, { size: choose }) => h('section', { class: 'card lo
 
 const WaitSizePage = ({ lobby }) => h('section', { class: 'card' },
   h('h1', {}, 'Encore un instant'),
-  h('p', { class: 'status' }, `${lobby.nicks[0]} choisit le nombre de joueurs…`));
+  h('p', { class: 'status' }, `${lobby.host} choisit le nombre de joueurs…`));
 
 const ROBOTS = ['Bélier', 'Cyclope', 'Chantier', 'Lames', 'Commando', 'Radar', 'Spectre', 'Pixie'];
+
+// Robots pris par des humains. Ceux des IA restent disponibles : elles cèdent leur place.
+export const humanRobots = (lobby) => lobby.robots.filter((_, i) => !lobby.bots[i]);
 
 // Robot libre voisin dans la grille de 4 colonnes, en sautant ceux des autres joueurs.
 export function nextRobot(current, dir, taken) {
@@ -92,7 +97,7 @@ const RobotPicker = ({ lobby, me }, { robot: choose }) => {
     type: 'button',
     class: [`r${i}`, i === mine && 'mine walk'],
     'aria-pressed': String(i === mine),
-    disabled: i !== mine && (locked || lobby.robots.includes(i)),
+    disabled: i !== mine && (locked || humanRobots(lobby).includes(i)),
     on: { click: () => i !== mine && choose(i) },
   },
   h('span', { class: 'portrait' }, h('span', { class: 'sheet' })),
@@ -109,11 +114,31 @@ const ReadyButton = ({ lobby, me }, actions) => {
   }, ready ? 'Robot validé ✓ (cliquer pour changer)' : 'Valider mon robot');
 };
 
+const LEVELS = ['Facile', 'Normal', 'Difficile', 'Extrême'];
+
+// Niveau d'une IA : réglable par le premier joueur, affiché aux autres.
+const BotControls = (nick, level, isHost, actions) => (isHost
+  ? h('span', { class: 'bot-controls' },
+    h('select', {
+      'aria-label': `Difficulté de ${nick}`,
+      value: String(level),
+      on: { change: (event, el) => { actions.botLevel(nick, Number(el.value)); el.blur(); } }, // rend le clavier au choix du robot
+    }, LEVELS.map((name, n) => h('option', { key: n, value: String(n) }, name))),
+    h('button', { type: 'button', class: 'seat-action', 'aria-label': `Retirer ${nick}`, on: { click: () => actions.removeBot(nick) } }, 'Retirer'))
+  : h('span', { class: 'state' }, LEVELS[level]));
+
 const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby' },
   h('h1', {}, `${lobby.nicks.length} / ${lobby.size} joueurs`),
   h('ul', {}, lobby.nicks.map((nick, i) => h('li', { key: nick, class: `r${lobby.robots[i]}` }, nick,
-    h('span', { class: ['state', lobby.ready[i] && 'done'] }, lobby.ready[i] ? 'Prêt ✓' : 'choisit…')))),
-  lobby.nicks[0] === me && h('button', {
+    lobby.bots[i]
+      ? BotControls(nick, lobby.levels[i], lobby.host === me, actions)
+      : h('span', { class: ['state', lobby.ready[i] && 'done'] }, lobby.ready[i] ? 'Prêt ✓' : 'choisit…'))),
+  // Une ligne par place libre ; le premier joueur peut y mettre une IA.
+  Array.from({ length: lobby.size - lobby.nicks.length }, (_, i) => h('li', { key: `libre ${i}`, class: 'free' }, 'Place libre',
+    lobby.host === me && h('button', {
+      type: 'button', class: 'seat-action', on: { click: actions.addBot },
+    }, '+ Ajouter une IA')))),
+  lobby.host === me && h('button', {
     type: 'button', class: 'link', on: { click: actions.editSize },
   }, 'Changer le nombre de joueurs'),
   h('h2', {}, 'Choisis ton robot'),
@@ -193,7 +218,7 @@ const PAGES = { home: HomePage, nick: NickPage, size: SizePage, waitSize: WaitSi
 export const App = (state, actions) => [
   (state.page === 'home' || state.page === 'nick') && Backdrop(state.leaving || state.page === 'nick'),
   h('main', { id: 'screen' }, [h('div', { key: viewOf(state) }, PAGES[viewOf(state)](state, actions))]),
-  (state.page === 'lobby' || state.page === 'game') && Chat(state, actions),
+  ['lobby', 'game'].includes(viewOf(state)) && Chat(state, actions), // pas de chat pendant le choix du nombre de joueurs
 ];
 
 export function listenHomeKey(start) {

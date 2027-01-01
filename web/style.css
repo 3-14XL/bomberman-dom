@@ -159,7 +159,14 @@ button { background: #ffd23f; color: #221c00; border: 0; font-weight: 700; curso
 
 .validate.done { background: #2f9e62; color: #fff; }
 .link { justify-self: start; width: auto; padding: 2px 0; background: none; color: #9fd4ff; font-size: 14px; text-decoration: underline; }
-.state { float: right; color: #b7c4cc; font-size: 14px; }
+.card li { display: flex; align-items: center; min-height: 38px; }
+.card li.free { color: #93a3ad; background: none; border: 1px dashed #49606e; }
+.card li.free::before { background: #49606e; }
+.seat-action { width: auto; margin-left: auto; padding: 3px 10px; background: #2b4150; color: #9fd4ff; font-size: 13px; }
+.bot-controls { display: flex; gap: 6px; margin-left: auto; }
+.bot-controls select { padding: 3px 6px; border: 1px solid #49606e; border-radius: 6px; background: #14212a; color: var(--ink); font: inherit; font-size: 13px; }
+.seat-action:hover { background: #38566a; }
+.state { margin-left: auto; color: #b7c4cc; font-size: 14px; }
 .state.done { color: #6fe09a; font-weight: 700; }
 
 /* Fin de partie : fond à la couleur du robot, textes détourés avec la couleur habituelle du panneau. */

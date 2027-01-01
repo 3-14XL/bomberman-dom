@@ -15,7 +15,7 @@ export function listenKeys({ onDir, onBomb }) {
   };
 
   listen('keydown', (e) => {
-    if (e.target.matches?.('input') || e.ctrlKey || e.metaKey || e.altKey) return; // chat ou raccourci du navigateur
+    if (e.target.matches?.('input, select') || e.ctrlKey || e.metaKey || e.altKey) return; // chat ou raccourci du navigateur
     const dir = DIRS[e.key.toLowerCase()];
     if (dir) {
       e.preventDefault();

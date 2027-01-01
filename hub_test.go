@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"explode/game"
 )
 
 // room crée une salle avec n joueurs, sans réseau.
@@ -163,5 +165,155 @@ func TestEmptyRoomForgetsSize(t *testing.T) {
 	h.remove(cs[0])
 	if h.size != 0 {
 		t.Fatal("la taille doit être oubliée")
+	}
+}
+
+func TestSoloAgainstBots(t *testing.T) {
+	h, cs := room(1, 4)
+	for i := 0; i < 5; i++ {
+		h.addBot(cs[0])
+	}
+	if len(h.players) != 4 || h.humans() != 1 {
+		t.Fatalf("%d joueurs, attendu 4", len(h.players))
+	}
+	expect(t, h, "idle", 0) // les délais du sujet ne concernent que les humains
+	h.setReady(cs[0], true)
+	expect(t, h, "ready", 10)
+	h.setReady(cs[0], false)
+	expect(t, h, "idle", 0)
+	h.setReady(cs[0], true)
+	pass(h, 10*time.Second)
+	if h.phase != "playing" || len(h.game.Players) != 4 {
+		t.Fatal("la partie doit commencer à 4")
+	}
+	for i := 0; i < 300; i++ {
+		h.update(time.Now())
+	}
+	moved := false
+	for _, p := range h.game.Players[1:] {
+		moved = moved || p.Moving || len(h.game.Bombs) > 0 || p.X != float64(int(p.X))
+	}
+	if !moved {
+		t.Fatal("les IA doivent jouer")
+	}
+}
+
+func TestSubjectTimersStillRunWithBots(t *testing.T) {
+	h, cs := room(2, 4)
+	h.addBot(cs[0])
+	expect(t, h, "waiting", 20)
+	h.addBot(cs[0])
+	expect(t, h, "waiting", 20)
+	h.setReady(cs[0], true)
+	h.setReady(cs[1], true)
+	expect(t, h, "ready", 10)
+}
+
+func TestOnlyHostManagesBots(t *testing.T) {
+	h, cs := room(2, 4)
+	h.addBot(cs[1])
+	if len(h.players) != 2 {
+		t.Fatal("seul le premier joueur ajoute des IA")
+	}
+	h.addBot(cs[0])
+	h.removeBot(cs[1], "IA Boulon")
+	if len(h.players) != 3 {
+		t.Fatal("seul le premier joueur retire des IA")
+	}
+	h.removeBot(cs[0], "J2")
+	if len(h.players) != 3 {
+		t.Fatal("on ne retire pas un humain")
+	}
+	h.remove(cs[0]) // l'hôte part : le suivant prend sa place, même derrière une IA
+	h.removeBot(cs[1], "IA Boulon")
+	if len(h.players) != 1 || h.host() != cs[1] {
+		t.Fatal("le second humain doit devenir l'hôte")
+	}
+}
+
+func TestBotGivesItsRobotToHuman(t *testing.T) {
+	h, cs := room(1, 2)
+	h.addBot(cs[0])
+	h.chooseRobot(cs[0], 1)
+	if cs[0].robot != 1 || h.players[1].robot != 0 {
+		t.Fatalf("échange attendu, obtenu %d et %d", cs[0].robot, h.players[1].robot)
+	}
+}
+
+func TestBotsLeaveWithLastHuman(t *testing.T) {
+	h, cs := room(1, 2)
+	h.addBot(cs[0])
+	h.setReady(cs[0], true)
+	pass(h, 10*time.Second)
+	h.remove(cs[0])
+	if h.phase != "idle" || len(h.players) != 0 || h.size != 0 || h.game != nil {
+		t.Fatal("la salle doit être libérée")
+	}
+	h.update(time.Now())
+}
+
+func TestBotsDoNotPlayForeverWithoutHumans(t *testing.T) {
+	h, cs := room(1, 3)
+	h.addBot(cs[0])
+	h.addBot(cs[0])
+	h.setReady(cs[0], true)
+	pass(h, 10*time.Second)
+	h.game.Kill(0)
+	h.game.Players[1].Lives, h.game.Players[2].Lives = 2, 3
+	now := time.Now()
+	if over, _ := h.result(now); over {
+		t.Fatal("les IA ont encore du temps")
+	}
+	if over, winner := h.result(now.Add(botsAlone)); !over || winner != 2 {
+		t.Fatalf("l'IA avec le plus de vies doit gagner, obtenu %v %d", over, winner)
+	}
+}
+
+func TestBotLevels(t *testing.T) {
+	h, cs := room(1, 4)
+	h.addBot(cs[0])
+	if h.players[1].level != game.Normal {
+		t.Fatal("niveau par défaut : normal")
+	}
+	h.setBotLevel(cs[0], h.players[1].nick, game.Extreme)
+	h.addBot(cs[0])
+	if h.players[1].level != game.Extreme || h.players[2].level != game.Extreme {
+		t.Fatal("la nouvelle IA doit reprendre le dernier niveau choisi")
+	}
+	h.setBotLevel(cs[0], h.players[2].nick, game.Easy)
+	h.setBotLevel(cs[0], h.players[2].nick, 9)
+	h.setBotLevel(cs[0], "J1", game.Hard)
+	if h.players[1].level != game.Extreme || h.players[2].level != game.Easy || h.players[0].level != 0 {
+		t.Fatal("chaque IA a son propre niveau")
+	}
+
+	// D'une partie à l'autre, les niveaux restent.
+	h.addBot(cs[0])
+	h.setReady(cs[0], true)
+	pass(h, 10*time.Second)
+	h.game.Kill(0)
+	h.game.Kill(1)
+	h.game.Kill(2)
+	h.update(time.Now())
+	pass(h, endDelay)
+	if !h.inLobby() || h.players[1].level != game.Extreme || h.players[2].level != game.Easy || h.players[3].level != game.Easy {
+		t.Fatal("les niveaux doivent être conservés")
+	}
+	h.setBotLevel(cs[0], h.players[1].nick, game.Hard)
+	if h.players[1].level != game.Hard {
+		t.Fatal("on doit pouvoir encore changer le niveau")
+	}
+	h.remove(cs[0])
+	if h.botLevel != game.Normal {
+		t.Fatal("une salle vide revient au niveau normal")
+	}
+}
+
+func TestOnlyHostSetsLevels(t *testing.T) {
+	h, cs := room(2, 3)
+	h.addBot(cs[0])
+	h.setBotLevel(cs[1], h.players[2].nick, game.Easy)
+	if h.players[2].level != game.Normal {
+		t.Fatal("seul le premier joueur règle les niveaux")
 	}
 }

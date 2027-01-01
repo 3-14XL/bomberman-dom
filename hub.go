@@ -17,7 +17,8 @@ const (
 	maxPlayers = 4
 	robotCount = 8 // images web/img/player-0.png à player-7.png
 
-	resumeMin = 3 * time.Second // temps laissé au minimum quand une validation est annulée
+	resumeMin = 3 * time.Second  // temps laissé au minimum quand une validation est annulée
+	botsAlone = 20 * time.Second // temps laissé aux IA pour finir quand tous les humains sont éliminés
 	endDelay  = 6 * time.Second
 	writeWait = 5 * time.Second
 	pongWait  = 30 * time.Second
@@ -30,6 +31,8 @@ type client struct {
 	id       int    // numéro dans la partie en cours, -1 sinon
 	robot    int    // robot choisi, unique dans la salle
 	ready    bool   // robot validé
+	level    int    // difficulté d'une IA, de game.Easy à game.Extreme
+	bot      bool   // joueur contrôlé par l'ordinateur : ni connexion, ni chat
 	lastChat time.Time
 }
 
@@ -50,6 +53,7 @@ type hub struct {
 
 	clients  map[*client]bool
 	players  []*client // ordre d'arrivée
+	botLevel int       // niveau des prochaines IA : le dernier choisi, « normal » au départ
 	size     int       // nombre de joueurs choisi par le premier arrivé, 0 au départ
 	phase    string    // idle, waiting, countdown, ready, playing, ended
 	deadline time.Time
@@ -57,14 +61,15 @@ type hub struct {
 		phase    string
 		deadline time.Time
 	}
-	lastLeft int
-	game     *game.Game
+	lastLeft  int
+	game      *game.Game
+	humansOut time.Time // moment où le dernier humain a été éliminé
 }
 
 func newHub(wait, countdown time.Duration) *hub {
 	return &hub{
 		join: make(chan *client), leave: make(chan *client), in: make(chan message, 64),
-		wait: wait, countdown: countdown, clients: map[*client]bool{}, phase: "idle",
+		wait: wait, countdown: countdown, clients: map[*client]bool{}, phase: "idle", botLevel: game.Normal,
 	}
 }
 
@@ -105,6 +110,12 @@ func (h *hub) handle(m message) {
 		h.chooseRobot(c, m.N)
 	case "ready":
 		h.setReady(c, m.N == 1)
+	case "addbot":
+		h.addBot(c)
+	case "delbot":
+		h.removeBot(c, m.Nick)
+	case "level":
+		h.setBotLevel(c, m.Nick, m.N)
 	case "size":
 		h.chooseSize(c, m.N)
 	case "dir":
@@ -132,10 +143,8 @@ func (h *hub) addPlayer(c *client, nick string) {
 		reason = "La salle est pleine."
 	}
 
-	for _, p := range h.players {
-		if strings.EqualFold(p.nick, nick) {
-			reason = "Ce pseudo est déjà pris."
-		}
+	if h.nickTaken(nick) {
+		reason = "Ce pseudo est déjà pris."
 	}
 
 	if reason != "" {
@@ -152,10 +161,19 @@ func (h *hub) addPlayer(c *client, nick string) {
 	h.refreshLobby()
 }
 
-// chooseRobot change le robot d'un joueur dans la salle d'attente. Un robot déjà pris est refusé.
+// chooseRobot change le robot d'un joueur dans la salle d'attente. Un robot pris par un humain est refusé ;
+// une IA cède le sien et reçoit celui du joueur en échange.
 func (h *hub) chooseRobot(c *client, n int) {
-	if c.nick == "" || !h.inLobby() || c.ready || n < 0 || n >= robotCount || h.robotTaken(n) {
+	if c.nick == "" || !h.inLobby() || c.ready || n < 0 || n >= robotCount || n == c.robot {
 		return
+	}
+	for _, p := range h.players {
+		if p.robot == n {
+			if !p.bot {
+				return
+			}
+			p.robot = c.robot
+		}
 	}
 
 	c.robot = n
@@ -174,13 +192,95 @@ func (h *hub) setReady(c *client, ready bool) {
 
 // chooseSize fixe le nombre de joueurs. Seul le premier arrivé peut le faire.
 func (h *hub) chooseSize(c *client, n int) {
-	isHost := len(h.players) > 0 && h.players[0] == c
-	if !isHost || !h.inLobby() || n < minPlayers || n > maxPlayers || n < len(h.players) {
+	if c != h.host() || !h.inLobby() || n < minPlayers || n > maxPlayers || n < len(h.players) {
 		return
 	}
 
 	h.size = n
 	h.refreshLobby()
+}
+
+// host est le premier humain arrivé : il règle la salle.
+func (h *hub) host() *client {
+	for _, p := range h.players {
+		if !p.bot {
+			return p
+		}
+	}
+
+	return nil
+}
+
+func (h *hub) humans() int {
+	n := 0
+	for _, p := range h.players {
+		if !p.bot {
+			n++
+		}
+	}
+
+	return n
+}
+
+var botNames = []string{"IA Boulon", "IA Turbo", "IA Rouille", "IA Piston", "IA Vis"}
+
+// addBot ajoute un robot contrôlé par l'ordinateur, toujours prêt, sur une place libre.
+func (h *hub) addBot(c *client) {
+	if c != h.host() || !h.inLobby() || h.size == 0 || len(h.players) >= h.size {
+		return
+	}
+
+	bot := &client{bot: true, ready: true, id: -1, level: h.botLevel}
+	for _, name := range botNames { // plus de noms que de places : il en reste toujours un
+		if !h.nickTaken(name) {
+			bot.nick = name
+			break
+		}
+	}
+	for h.robotTaken(bot.robot) {
+		bot.robot++
+	}
+	h.players = append(h.players, bot)
+	h.refreshLobby()
+}
+
+// setBotLevel change la difficulté d'une IA. Les suivantes seront créées au même niveau.
+func (h *hub) setBotLevel(c *client, nick string, level int) {
+	if c != h.host() || !h.inLobby() || level < game.Easy || level >= game.LevelCount {
+		return
+	}
+
+	for _, p := range h.players {
+		if p.bot && p.nick == nick {
+			p.level, h.botLevel = level, level
+			h.sendLobby()
+			return
+		}
+	}
+}
+
+func (h *hub) removeBot(c *client, nick string) {
+	if c != h.host() || !h.inLobby() {
+		return
+	}
+
+	for i, p := range h.players {
+		if p.bot && p.nick == nick {
+			h.players = append(h.players[:i], h.players[i+1:]...)
+			h.refreshLobby()
+			return
+		}
+	}
+}
+
+func (h *hub) nickTaken(nick string) bool {
+	for _, p := range h.players {
+		if strings.EqualFold(p.nick, nick) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (h *hub) inLobby() bool { return h.phase != "playing" && h.phase != "ended" }
@@ -232,6 +332,9 @@ func (h *hub) remove(c *client) {
 	if h.phase == "playing" && c.id >= 0 {
 		h.game.Kill(c.id)
 	}
+	if !h.inLobby() && h.humans() == 0 { // des IA seules n'ont pas besoin de jouer
+		h.phase, h.game = "idle", nil
+	}
 	if h.inLobby() {
 		h.refreshLobby()
 	}
@@ -240,9 +343,9 @@ func (h *hub) remove(c *client) {
 // refreshLobby choisit la phase d'attente selon le nombre de joueurs et les validations.
 // Les délais du sujet (20 s puis 10 s) courent toujours : ils servent si quelqu'un ne valide pas.
 func (h *hub) refreshLobby() {
-	n := len(h.players)
-	if n == 0 {
-		h.size = 0 // salle vide : le prochain arrivé choisira
+	humans := h.humans()
+	if humans == 0 {
+		h.players, h.size, h.botLevel = nil, 0, game.Normal // plus personne : le prochain arrivé choisira
 	}
 
 	if h.phase == "ready" && !h.allReady() { // validation annulée : on reprend la minuterie d'avant
@@ -253,18 +356,20 @@ func (h *hub) refreshLobby() {
 	}
 
 	switch {
-	case n < minPlayers || h.size == 0:
+	case len(h.players) < minPlayers || h.size == 0:
 		h.phase = "idle"
 	case h.phase == "ready":
 	case h.allReady():
-		if h.phase == "idle" {
+		if h.phase == "idle" && humans >= minPlayers {
 			h.setTimer("waiting", h.wait)
 		}
 		if h.phase != "countdown" { // sinon le décompte est déjà lancé : on le laisse finir
 			h.resume.phase, h.resume.deadline = h.phase, h.deadline
 			h.setTimer("ready", h.countdown)
 		}
-	case n == maxPlayers && h.phase != "countdown":
+	case humans < minPlayers: // un seul humain et des IA : on attend qu'il valide
+		h.phase = "idle"
+	case humans == maxPlayers && h.phase != "countdown":
 		h.setTimer("countdown", h.countdown)
 	case h.phase == "idle":
 		h.setTimer("waiting", h.wait)
@@ -291,12 +396,13 @@ func (h *hub) update(now time.Time) {
 			h.sendLobby()
 		}
 	case "playing":
+		h.game.ThinkBots()
 		h.game.Step()
 		h.broadcast(map[string]any{
 			"t": "state", "tick": h.game.Tick, "players": h.game.Players,
 			"bombs": orEmpty(h.game.Bombs), "flames": h.game.Flames(), "tiles": h.game.Changes(),
 		})
-		if over, winner := h.game.Over(); over {
+		if over, winner := h.result(now); over {
 			h.broadcast(map[string]any{"t": "end", "winner": winner})
 			h.setTimer("ended", endDelay)
 		}
@@ -304,22 +410,62 @@ func (h *hub) update(now time.Time) {
 		if expired {
 			h.phase, h.game = "idle", nil
 			for _, p := range h.players {
-				p.id, p.ready = -1, false
+				p.id, p.ready = -1, p.bot
 			}
 			h.refreshLobby()
 		}
 	}
 }
 
+// result dit si la partie est finie. Une fois tous les humains éliminés, les IA ont un temps limité :
+// ensuite, celle à qui il reste le plus de vies gagne.
+func (h *hub) result(now time.Time) (bool, int) {
+	over, winner := h.game.Over()
+	if over {
+		return true, winner
+	}
+
+	for _, p := range h.players {
+		if !p.bot && h.game.Players[p.id].Lives > 0 {
+			h.humansOut = time.Time{}
+			return false, -1
+		}
+	}
+	if h.humansOut.IsZero() {
+		h.humansOut = now
+	}
+	if now.Sub(h.humansOut) < botsAlone {
+		return false, -1
+	}
+
+	best := 0
+	for _, p := range h.game.Players {
+		switch {
+		case p.Lives > best:
+			best, winner = p.Lives, p.ID
+		case p.Lives == best:
+			winner = -1 // égalité
+		}
+	}
+
+	return true, winner
+}
+
 func (h *hub) start() {
-	h.phase = "playing"
+	h.phase, h.humansOut = "playing", time.Time{}
 	h.game = game.New(len(h.players), time.Now().UnixNano())
 
 	for i, p := range h.players {
 		p.id = i
+		if p.bot {
+			h.game.AddBot(i, p.level)
+		}
 	}
 	nicks, robots := h.roster()
 	for _, p := range h.players {
+		if p.bot {
+			continue
+		}
 		h.sendTo(p, map[string]any{
 			"t": "start", "you": p.id, "nicks": nicks, "robots": robots, "w": game.W, "h": game.H,
 			"rate": game.TickRate, "tiles": h.game.Tiles(),
@@ -341,13 +487,19 @@ func (h *hub) sendLobby() {
 	h.lastLeft = h.secondsLeft()
 
 	nicks, robots := h.roster()
-	ready := []bool{}
+	ready, bots, levels := []bool{}, []bool{}, []int{}
 	for _, p := range h.players {
 		ready = append(ready, p.ready)
+		bots = append(bots, p.bot)
+		levels = append(levels, p.level)
+	}
+	host := ""
+	if p := h.host(); p != nil {
+		host = p.nick
 	}
 	h.broadcast(map[string]any{
 		"t": "lobby", "phase": h.phase, "left": h.lastLeft,
-		"nicks": nicks, "robots": robots, "ready": ready, "size": h.size,
+		"nicks": nicks, "robots": robots, "ready": ready, "bots": bots, "levels": levels, "host": host, "size": h.size,
 	})
 }
 

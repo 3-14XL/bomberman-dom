@@ -100,10 +100,13 @@ type Game struct {
 	changed map[cell]bool
 	blown   map[cell]string // caisses touchées depuis le dernier Changes -> sens de la flamme
 	nextID  int
+	bots    map[int]*bot // joueurs contrôlés par l'ordinateur
 	rnd     *rand.Rand
 }
 
 var starts = []cell{{1, 1}, {W - 2, H - 2}, {W - 2, 1}, {1, H - 2}}
+
+var dirNames = []string{"up", "down", "left", "right"}
 
 var dirs = map[string]cell{"up": {0, -1}, "down": {0, 1}, "left": {-1, 0}, "right": {1, 0}}
 
@@ -184,8 +187,9 @@ func (g *Game) expire() {
 			delete(g.flames, c)
 		}
 	}
-	for c, end := range g.burning {
-		if g.Tick >= end {
+	for i := 0; i < W*H; i++ { // dans l'ordre des cases : une même graine donne toujours la même partie
+		c := cell{i % W, i / W}
+		if end, ok := g.burning[c]; ok && g.Tick >= end {
 			delete(g.burning, c)
 			t := byte(Empty)
 			if g.rnd.Float64() < dropChance {
@@ -306,13 +310,8 @@ func (g *Game) useBomb(p *Player) {
 }
 
 func (g *Game) placeBomb(p *Player) {
-	c, placed := p.cell(), 0
-	for _, b := range g.Bombs {
-		if b.owner == p.ID {
-			placed++
-		}
-	}
-	if placed >= p.Bombs || g.bombBlocks(c) {
+	c := p.cell()
+	if g.bombsOf(p) >= p.Bombs || g.bombBlocks(c) {
 		return
 	}
 	g.nextID++
@@ -353,7 +352,7 @@ func (g *Game) explode(b *Bomb) {
 	if _, onItem := g.items[center]; onItem {
 		g.set(center, Empty) // la bombe avait roulé ou atterri sur un bonus
 	}
-	for _, name := range []string{"up", "down", "left", "right"} {
+	for _, name := range dirNames {
 		d := dirs[name]
 		for i := 1; i <= b.rng; i++ {
 			c := cell{center.x + d.x*i, center.y + d.y*i}

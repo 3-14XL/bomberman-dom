@@ -1,6 +1,6 @@
 // Relie le réseau, l'état global et le plateau.
 import { mount, createStore } from '/mini-framework/src/index.js';
-import { App, listenChatKeys, listenHomeKey, nextRobot, viewOf } from './ui.js';
+import { App, listenChatKeys, listenHomeKey, humanRobots, nextRobot, viewOf } from './ui.js';
 import { createBoard } from './board.js';
 import { listenKeys } from './input.js';
 
@@ -8,7 +8,7 @@ const store = createStore({
   page: 'home', // home, nick, lobby, game ou offline
   leaving: false, // transition entre l'accueil et le choix du pseudo
   error: '',
-  lobby: null, // { phase, left, nicks, robots, ready, size }
+  lobby: null, // { phase, left, nicks, robots, ready, bots, levels, host, size }
   editSize: false, // le premier joueur modifie la taille de la salle
   me: '', // mon pseudo, une fois accepté par le serveur
   nicks: [],
@@ -42,6 +42,9 @@ const actions = {
   robot: (n) => send({ t: 'robot', n }),
   ready: (yes) => send({ t: 'ready', n: yes ? 1 : 0 }),
   size: (n) => { send({ t: 'size', n }); store.set({ editSize: false }); },
+  addBot: () => send({ t: 'addbot' }),
+  botLevel: (nick, n) => send({ t: 'level', nick, n }),
+  removeBot: (nick) => send({ t: 'delbot', nick }),
   editSize: () => store.set({ editSize: true }),
   boardReady: (el) => { board = createBoard(el, startInfo); },
   boardGone: () => { board?.destroy(); board = null; },
@@ -84,7 +87,7 @@ function moveRobot(dir) {
   const mine = lobby.nicks.indexOf(me);
   if (lobby.ready[mine]) return; // robot validé
   const current = lobby.robots[mine];
-  const next = nextRobot(current, dir, lobby.robots.filter((_, i) => i !== mine));
+  const next = nextRobot(current, dir, humanRobots(lobby).filter((r) => r !== current));
   if (next !== current) actions.robot(next);
   // Si un bouton de la grille avait le focus, il suit la sélection.
   const focused = document.activeElement?.closest('.robots');

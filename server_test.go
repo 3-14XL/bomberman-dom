@@ -271,3 +271,77 @@ func TestEverybodyDisconnects(t *testing.T) {
 		t.Fatal("la salle vide doit être fermée")
 	}
 }
+
+func TestChangeNickFromTheMenu(t *testing.T) {
+	s := testServer()
+	c := visitor(s, "Ana")
+	s.handle(message{from: c, T: "join", Nick: "Zoé"})
+	if c.nick != "Zoé" || !strings.Contains(received(c), `"t":"menu"`) {
+		t.Fatal("on doit pouvoir changer de pseudo depuis le menu")
+	}
+	create(s, c, 0, 2)
+	s.handle(message{from: c, T: "join", Nick: "Bob"})
+	if c.nick != "Zoé" {
+		t.Fatal("le pseudo ne change plus une fois dans une partie")
+	}
+}
+
+func TestQuitDuringTheGame(t *testing.T) {
+	s := testServer()
+	room, ana, bob := playing(s)
+	received(ana)
+	received(bob)
+	token := bob.token
+	s.handle(message{from: bob, T: "leave"})
+	if bob.room != nil || !strings.Contains(received(bob), `"t":"menu"`) {
+		t.Fatal("Bob revient au menu")
+	}
+	if room.phase != "playing" || !strings.Contains(received(ana), `"quit":true`) {
+		t.Fatal("la partie continue et Ana est prévenue")
+	}
+
+	// Ni un jeton vide ni celui de Bob ne redonnent cette place : il l'a quittée exprès.
+	for _, tokens := range [][]string{{""}, {token}} {
+		tab := visitor(s, "")
+		s.handle(message{from: tab, T: "resume", Tokens: tokens})
+		if tab.room != nil {
+			t.Fatal("la place quittée ne se reprend pas")
+		}
+	}
+	if other := create(s, bob, 0, 2); other == nil || other == room || bob.away {
+		t.Fatal("Bob peut créer une autre partie")
+	}
+
+	s.handle(message{from: ana, T: "leave"})
+	if s.rooms[room.code] != nil {
+		t.Fatal("tout le monde est parti : la partie s'arrête")
+	}
+}
+
+func TestQuitWaitsForDisconnectedPlayer(t *testing.T) {
+	s := testServer()
+	room, ana, bob := playing(s)
+	s.drop(bob)
+	s.handle(message{from: ana, T: "leave"})
+	if s.rooms[room.code] == nil {
+		t.Fatal("Bob, déconnecté, peut encore revenir")
+	}
+	back := visitor(s, "")
+	s.handle(message{from: back, T: "resume", Tokens: []string{bob.token}})
+	if back.room != room {
+		t.Fatal("Bob doit retrouver sa place")
+	}
+}
+
+func TestNoQuitDuringCountdown(t *testing.T) {
+	s := testServer()
+	ana, bob := visitor(s, "Ana"), visitor(s, "Bob")
+	room := create(s, ana, 0, 2)
+	s.handle(message{from: bob, T: "enter", Text: room.code})
+	s.handle(message{from: ana, T: "ready", N: 1})
+	s.handle(message{from: bob, T: "ready", N: 1})
+	s.handle(message{from: bob, T: "leave"})
+	if bob.room != room || room.phase != "ready" {
+		t.Fatal("on ne quitte pas pendant le décompte")
+	}
+}

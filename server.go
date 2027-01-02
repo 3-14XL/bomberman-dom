@@ -108,16 +108,24 @@ func (s *server) handle(m message) {
 		}
 	case c.room == nil:
 		switch m.T {
+		case "join": // retour à la page du pseudo
+			s.chooseNick(c, m.Nick)
 		case "create":
 			s.createRoom(c, m.N == 1)
 		case "enter":
 			s.enterRoom(c, m.Text)
 		}
 	case m.T == "leave":
-		if c.room.canEdit() { // pas pendant le décompte ni la partie
+		switch room := c.room; {
+		case room.canEdit():
 			s.leaveRoom(c)
-			s.sendMenu(c)
+		case room.inLobby(): // décompte lancé : plus rien ne change
+			return
+		default:
+			room.quitGame(c)
+			s.closeIfEmpty(room)
 		}
+		s.sendMenu(c)
 	default:
 		c.room.handle(m)
 	}
@@ -148,7 +156,7 @@ func (s *server) resume(c *client, own string, tokens []string) {
 	for _, token := range append([]string{own}, tokens...) {
 		for _, room := range s.rooms {
 			for _, p := range room.players {
-				if p.away && p.token == token {
+				if p.away && token != "" && p.token == token {
 					room.comeBack(c, p)
 					return
 				}
@@ -195,10 +203,10 @@ func (s *server) leaveRoom(c *client) {
 	s.closeIfEmpty(room)
 }
 
-// closeIfEmpty ferme une salle sans humain. Une partie en cours, elle, va jusqu'au bout (20 s au plus,
-// voir result) : ses joueurs déconnectés peuvent encore revenir.
+// closeIfEmpty ferme une salle abandonnée. Si des joueurs déconnectés peuvent revenir, la partie va jusqu'au
+// bout (20 s au plus, voir result).
 func (s *server) closeIfEmpty(room *hub) {
-	if room.inLobby() && room.humans() == 0 {
+	if room.abandoned() {
 		delete(s.rooms, room.code)
 	}
 }

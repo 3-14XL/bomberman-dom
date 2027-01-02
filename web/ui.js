@@ -4,6 +4,15 @@ import { h, listen } from '/mini-framework/src/index.js';
 
 const Logo = () => h('h1', { class: 'logo' }, h('img', { src: 'img/logo.png', alt: 'Explode' }));
 
+// Sur les autres pages, un clic sur le logo ramène à l'accueil.
+const LogoLink = ({ goHome }, disabled) => h('button', {
+  type: 'button',
+  class: 'logo-link',
+  'aria-label': "Revenir à l'accueil",
+  disabled,
+  on: { click: (event, el) => { el.blur(); goHome(); } },
+}, h('img', { src: 'img/logo.png', alt: 'Explode' }));
+
 // Illustration commune à l'accueil, au pseudo et au menu : « go » lance la plongée dans l'explosion.
 const Backdrop = (go) => h('div', { id: 'backdrop', class: go && 'go' },
   h('div', { class: 'camera' }, h('div', { class: 'scene' })),
@@ -15,19 +24,17 @@ const HomePage = ({ leaving }, { start }) => h('div', { id: 'home', class: leavi
   h('p', { class: 'tagline' }, 'a Bomberman Project'),
   h('button', { type: 'button', class: 'press', on: { click: start } }, 'Appuyez sur espace'));
 
-const NickPage = ({ error }, { join }) => h('form', {
+const NickPage = ({ me, error }, { join }) => h('form', {
   class: 'card',
   on: { submit: (event, form) => { event.preventDefault(); join(form.elements.nick.value); } },
 },
-Logo(),
 h('label', { for: 'nick' }, 'Ton pseudo'),
-h('input', { id: 'nick', name: 'nick', maxlength: 12, required: true, autocomplete: 'off', onMount: (el) => el.focus() }),
+h('input', { id: 'nick', name: 'nick', maxlength: 12, required: true, autocomplete: 'off', onMount: (el) => { el.value = me; el.select(); } }),
 h('button', {}, 'Continuer'),
 h('p', { class: 'error', role: 'alert' }, error));
 
 // Créer une partie, ou en rejoindre une par son code ou par la liste des parties publiques.
 const MenuPage = ({ me, rooms, error }, { create, enter }) => h('section', { class: 'card menu' },
-  Logo(),
   h('h2', {}, 'Créer une partie'),
   h('div', { class: 'kinds' },
     h('button', { type: 'button', onMount: (el) => el.focus(), on: { click: () => create(true) } },
@@ -48,8 +55,6 @@ const MenuPage = ({ me, rooms, error }, { create, enter }) => h('section', { cla
         h('span', {}, `Partie de ${host}`), h('span', {}, `${count} / ${size}`))))
     : h('li', { key: 'vide', class: 'free' }, 'Aucune partie publique pour le moment')),
   h('p', { class: 'help' }, `Tu joues sous le pseudo ${me}`));
-
-const LeaveButton = ({ leave }) => h('button', { type: 'button', class: 'link', on: { click: leave } }, 'Quitter la partie');
 
 // Aucune durée ici : le seul décompte visible est le grand chiffre (voir Count).
 const status = ({ phase, nicks, size, bots, public: open }) => ({
@@ -78,7 +83,7 @@ export function viewOf({ page, lobby, me, editSize }) {
   return lobby.size ? 'lobby' : 'waitSize';
 }
 
-const SizePage = ({ lobby }, { size: choose, leave }) => h('section', { class: 'card lobby' },
+const SizePage = ({ lobby }, { size: choose }) => h('section', { class: 'card lobby' },
   h('h1', {}, 'Combien de joueurs ?'),
   h('div', { class: 'sizes', role: 'group', 'aria-label': 'Nombre de joueurs' }, [2, 3, 4].map((n) => h('button', {
     key: n,
@@ -89,13 +94,11 @@ const SizePage = ({ lobby }, { size: choose, leave }) => h('section', { class: '
   },
   h('strong', {}, n),
   h('span', { class: 'team' }, Array.from({ length: n }, (_, i) => h('span', { class: `portrait r${i}` }, h('span', { class: 'sheet' }))))))),
-  h('p', { class: 'help' }, 'Flèches ou ZQSD pour changer, Entrée ou Espace pour valider'),
-  !lobby.size && LeaveButton({ leave }));
+  h('p', { class: 'help' }, 'Flèches ou ZQSD pour changer, Entrée ou Espace pour valider'));
 
-const WaitSizePage = ({ lobby }, actions) => h('section', { class: 'card' },
+const WaitSizePage = ({ lobby }) => h('section', { class: 'card' },
   h('h1', {}, 'Encore un instant'),
-  h('p', { class: 'status' }, `${lobby.host} choisit le nombre de joueurs…`),
-  LeaveButton(actions));
+  h('p', { class: 'status' }, `${lobby.host} choisit le nombre de joueurs…`));
 
 const ROBOTS = ['Bélier', 'Cyclope', 'Chantier', 'Lames', 'Commando', 'Radar', 'Spectre', 'Pixie'];
 
@@ -144,7 +147,7 @@ const ReadyButton = ({ lobby, me }, actions) => {
     'aria-pressed': String(ready),
     disabled: isLocked(lobby),
     on: { click: () => actions.ready(!ready) },
-  }, ready ? `Robot validé ✓${isLocked(lobby) ? '' : ' (cliquer pour changer)'}` : `Valider mon robot${left ? ` (${left} s)` : ''}`);
+  }, ready ? `Prêt ✓${isLocked(lobby) ? '' : ' (cliquer pour changer)'}` : `Valider${left ? ` (${left} s)` : ''}`);
 };
 
 const LEVELS = ['Facile', 'Normal', 'Difficile', 'Extrême'];
@@ -172,9 +175,6 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
     lobby.host === me && !lobby.public && h('button', {
       type: 'button', class: 'seat-action', on: { click: actions.addBot },
     }, '+ Ajouter une IA')))),
-  lobby.host === me && !isLocked(lobby) && h('button', {
-    type: 'button', class: 'link', on: { click: actions.editSize },
-  }, 'Changer le nombre de joueurs'),
   h('h2', {}, 'Choisis ton robot'),
   RobotPicker({ lobby, me }, actions),
   ReadyButton({ lobby, me }, actions),
@@ -182,7 +182,6 @@ const LobbyPage = ({ lobby, me }, actions) => h('section', { class: 'card lobby'
   h('p', { class: 'help' }, 'Flèches ou ZQSD : choisir son robot, puis se déplacer en jeu'),
   h('p', { class: 'help' }, 'Espace : valider son robot, puis poser une bombe en jeu'),
   h('p', { class: 'help' }, 'Avec les bonus : avancer contre une bombe la pousse, Espace sur sa bombe la lance'),
-  !isLocked(lobby) && LeaveButton(actions),
   Count(lobby));
 
 // Donne au pseudo la même largeur que « a gagné ! » en réglant sa taille de police : il n'est jamais étiré.
@@ -222,7 +221,12 @@ const OfflinePage = ({ replaced }) => h('section', { class: 'card' },
   h('p', { class: 'status', role: 'status' }, replaced ? 'Elle continue dans un autre onglet.' : 'Reconnexion en cours…'),
   h('button', { on: { click: () => location.reload() } }, 'Recharger'));
 
-const Chat = ({ chat }, { chat: sendChat }) => h('form', {
+// Robot d'un joueur dans la salle ou la partie en cours, pour la couleur de son nom.
+export function robotOf({ page, lobby, nicks, robots }, nick) {
+  return page === 'game' ? robots[nicks.indexOf(nick)] : lobby?.robots[lobby.nicks.indexOf(nick)];
+}
+
+const Chat = (state, { chat: sendChat }) => h('form', {
   id: 'chat',
   on: {
     submit: (event, form) => {
@@ -235,11 +239,12 @@ const Chat = ({ chat }, { chat: sendChat }) => h('form', {
   },
 },
 h('h2', {}, 'Chat'),
-h('div', { class: 'log', role: 'log' }, chat.map(({ id, from, text }) => h('p', {
+h('div', { class: 'log', role: 'log' }, state.chat.map(({ id, from, robot, text }) => h('p', {
     key: id,
     onMount: (el) => { el.parentNode.scrollTop = el.parentNode.scrollHeight; },
   },
-  from ? h('b', {}, `${from} `) : '', from ? text : h('em', {}, text)))),
+  // robot : sa couleur à l'envoi du message, si ce joueur est parti depuis.
+  from ? h('b', { class: `who r${robotOf(state, from) ?? robot}` }, from) : '', from ? text : h('em', {}, text)))),
   h('input', {
     id: 'message',
     name: 'message',
@@ -276,14 +281,66 @@ const SideTop = (state, actions) => (state.lobby.public
   ? viewOf(state) === 'lobby' && WaitClock(state)
   : RoomCode(state, actions));
 
-const INTRO = ['home', 'nick', 'menu']; // pages sur fond illustré, avec leur propre logo
+const countingDown = ({ page, lobby }) => page === 'lobby' && isLocked(lobby);
 
-export const App = (state, actions) => [
-  INTRO.includes(state.page) && Backdrop(state.leaving || state.page !== 'home'),
-  !INTRO.includes(state.page) && h('header', { class: 'banner' }, h('img', { src: 'img/logo.png', alt: 'Explode' })),
-  h('main', { id: 'screen' }, [h('div', { key: viewOf(state) }, PAGES[viewOf(state)](state, actions))]),
-  ['lobby', 'game'].includes(viewOf(state)) && h('aside', { id: 'side' }, SideTop(state, actions), Chat(state, actions)), // rien pendant le choix du nombre de joueurs
-];
+// Pas de retour depuis l'accueil et le pseudo, pendant le décompte ni en jeu.
+const canGoBack = (state) => ['menu', 'size', 'waitSize', 'lobby'].includes(viewOf(state))
+  && !countingDown(state);
+
+const BackButton = ({ back }) => h('button', {
+  id: 'back',
+  type: 'button',
+  title: 'Page précédente',
+  'aria-label': 'Revenir à la page précédente',
+  on: { click: (event, el) => { el.blur(); back(); } }, // blur : Espace doit rester libre pour la page suivante
+}, '<');
+
+// Quitter : dans toutes les pages d'une partie, sauf pendant le décompte où plus rien ne change.
+const canQuit = (state) => ['size', 'waitSize', 'lobby', 'game'].includes(viewOf(state))
+  && !countingDown(state);
+
+const QuitButton = ({ askQuit }) => h('button', {
+  id: 'quit',
+  type: 'button',
+  title: 'Quitter la partie',
+  'aria-label': 'Quitter la partie',
+  on: { click: (event, el) => { el.blur(); askQuit('menu'); } },
+}, 'X');
+
+// <dialog> bloque le reste de la page et garde le focus. « Rester » est choisi d'avance, contre les erreurs.
+const QuitDialog = ({ page, hud, you, end }, { leave, stay }) => h('dialog', {
+  class: 'card quit-dialog',
+  'aria-labelledby': 'quit-title',
+  onMount: (el) => { el.showModal(); el.querySelector('.stay').focus(); },
+},
+h('h1', { id: 'quit-title' }, 'Êtes-vous sûr de vouloir quitter ?'),
+page === 'game' && !end && hud[you] !== 'éliminé' && h('p', { class: 'help' }, 'Une IA finira la partie à votre place.'),
+h('div', { class: 'choices' },
+  h('button', { type: 'button', class: 'stay', on: { click: stay } }, 'Rester'),
+  h('button', { type: 'button', class: 'leave', on: { click: leave } }, 'Quitter')));
+
+const INTRO = ['home', 'nick', 'menu']; // pages sur fond illustré
+
+// En-tête : retour à gauche, logo au centre, quitter à droite, alignés sur les bords des sections en dessous.
+const Header = (state, actions) => h('header', { class: 'banner' },
+  canGoBack(state) && BackButton(actions),
+  LogoLink(actions, state.page === 'offline' || countingDown(state)),
+  canQuit(state) && QuitButton(actions));
+
+const Screen = (state, actions) => h('main', { id: 'screen' }, [h('div', { key: viewOf(state), class: 'page' },
+  ['nick', 'menu'].includes(state.page) && Header(state, actions), // au-dessus de la section, sur l'illustration
+  PAGES[viewOf(state)](state, actions))]);
+
+export const App = (state, actions) => (INTRO.includes(state.page)
+  ? [Backdrop(state.leaving || state.page !== 'home'), Screen(state, actions)]
+  : [
+    h('div', { class: 'frame' },
+      Header(state, actions),
+      h('div', { class: 'row' },
+        Screen(state, actions),
+        ['lobby', 'game'].includes(viewOf(state)) && h('aside', { id: 'side' }, SideTop(state, actions), Chat(state, actions)))), // rien pendant le choix du nombre de joueurs
+    state.quitting && canQuit(state) && QuitDialog(state, actions),
+  ]);
 
 export function listenHomeKey(start) {
   listen('keydown.space', start); // start ne fait rien hors de l'accueil

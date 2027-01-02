@@ -24,6 +24,12 @@ L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du ps
 
 Plusieurs parties peuvent se jouer en même temps. Une partie disparaît quand son dernier joueur la quitte.
 
+Le bouton « < », à gauche du logo, ramène à la page précédente, sauf pendant le décompte et la partie. Le premier
+joueur s'en sert aussi pour changer le nombre de joueurs.
+
+Le bouton rouge, à droite du logo, quitte la partie après une confirmation, dans la salle d'attente comme en jeu. Un clic
+sur le logo ramène à l'accueil, avec la même confirmation si l'on est dans une partie.
+
 Le premier joueur choisit la taille de la salle (2, 3 ou 4). Ensuite, chaque joueur choisit un robot parmi 8 et le
 valide. Un robot ne peut être pris qu'une fois.
 
@@ -65,6 +71,8 @@ bonus du moment. Il peut aussi recharger la page, ou la rouvrir dans le même na
 
 Sa place est gardée jusqu'à la fin de la partie. Si plus aucun humain n'est connecté, la partie s'arrête au bout de 20 s.
 
+Quitter la partie avec le bouton rouge laisse aussi le robot à une IA, mais cette place ne se reprend pas.
+
 ## Bonus
 
 | Bonus | Effet |
@@ -75,6 +83,9 @@ Sa place est gardée jusqu'à la fin de la partie. Si plus aucun humain n'est co
 | Lancer | Espace sur sa bombe la lance à 2 cases |
 
 Le coup de pied et le lancer ne se prennent qu'une fois : si on les a déjà, le bonus reste au sol pour les autres.
+
+Un robot éliminé, joueur ou IA, relâche tous les bonus qu'il a ramassés sur des cases libres autour de lui. Chacun peut
+les prendre, pendant 7 s comme les autres.
 
 Une bombe lancée passe au-dessus des caisses et des robots, mais pas des pierres. Sur un robot, elle l'assomme et
 rebondit d'une case ; sur une caisse, elle rebondit jusqu'à la prochaine case libre. Si aucune case ne convient, elle

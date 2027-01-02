@@ -306,6 +306,27 @@ func (h *hub) setAway(c *client) {
 	h.broadcast(map[string]any{"t": "away", "id": c.id, "away": true})
 }
 
+// quitGame fait sortir un joueur d'une partie en cours, à sa demande. Une IA normale finit à sa place.
+// Sans jeton, ce siège ne peut plus être repris.
+func (h *hub) quitGame(c *client) {
+	delete(h.clients, c)
+	c.room = nil
+	h.players[c.id] = &client{nick: c.nick, id: c.id, robot: c.robot, away: true}
+	h.game.AddBot(c.id, game.Normal)
+	h.broadcast(map[string]any{"t": "away", "id": c.id, "away": true, "quit": true})
+}
+
+// abandoned : plus aucun humain, ni personne qui puisse revenir.
+func (h *hub) abandoned() bool {
+	for _, p := range h.players {
+		if !p.bot && (!p.away || p.token != "" && !h.inLobby()) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // comeBack rend sa place à un joueur : c est sa nouvelle connexion, seat l'ancienne.
 func (h *hub) comeBack(c, seat *client) {
 	c.nick, c.token, c.room = seat.nick, seat.token, h

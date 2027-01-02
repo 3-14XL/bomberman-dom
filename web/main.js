@@ -1,6 +1,6 @@
 // Relie le réseau, l'état global et le plateau.
-import { mount, createStore } from '/mini-framework/src/index.js';
-import { App, isLocked, listenChatKeys, listenHomeKey, humanRobots, nextRobot, viewOf } from './ui.js';
+import { mount, createStore, listen } from '/mini-framework/src/index.js';
+import { App, isLocked, listenChatKeys, listenHomeKey, humanRobots, nextRobot, robotOf, viewOf } from './ui.js';
 import { createBoard } from './board.js';
 import { listenKeys } from './input.js';
 
@@ -12,7 +12,8 @@ const store = createStore({
   lobby: null, // { phase, left, code, public, nicks, robots, ready, times, bots, levels, host, size }
   copied: '', // message affiché après un clic sur le code de la partie
   waited: 0, // partie publique : secondes d'attente depuis ma validation
-  editSize: false, // le premier joueur modifie la taille de la salle
+  editSize: false, // le premier joueur est revenu au nombre de joueurs
+  quitting: '', // « Êtes-vous sûr de vouloir quitter ? » est affiché ; page où aller ensuite : menu ou home
   me: '', // mon pseudo, une fois accepté par le serveur
   nicks: [],
   away: [], // joueurs déconnectés, remplacés par une IA
@@ -23,7 +24,7 @@ const store = createStore({
   hud: [], // une ligne de texte par joueur
   skills: '', // pouvoirs par joueur : k (pied) et t (lancer), par exemple « k- -t »
   end: null, // fin de partie : { nick, robot }, ou {} en cas d'égalité
-  chat: [], // { id, from, text }
+  chat: [], // { id, from, robot, text }
 });
 
 let ws = null;
@@ -49,6 +50,7 @@ let nextChatId = 0;
 
 const TRANSITION = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 800; // ms, au pic de l'éclair
 
+let afterLeave = 'menu'; // page affichée une fois la partie quittée
 let copiedTimer = 0;
 let noticeTimer = 0;
 
@@ -81,7 +83,17 @@ const actions = {
   join: (nick) => { store.set({ error: '' }); send({ t: 'join', nick }); },
   create: (isPublic) => { store.set({ error: '' }); send({ t: 'create', n: isPublic ? 1 : 0 }); },
   enter: (code) => { store.set({ error: '' }); send({ t: 'enter', text: code }); },
-  leave: () => send({ t: 'leave' }),
+  askQuit: (next) => store.set({ quitting: next }),
+  stay: () => store.set({ quitting: '' }),
+  leave: () => {
+    afterLeave = store.get().quitting || 'menu';
+    store.set({ quitting: '' });
+    send({ t: 'leave' }); // le serveur répond « menu »
+  },
+  goHome: () => {
+    if (['lobby', 'game'].includes(store.get().page)) actions.askQuit('home');
+    else store.set({ page: 'home', error: '' });
+  },
   chat: (text) => send({ t: 'chat', text }),
   copyCode: async () => {
     const done = await copyText(store.get().lobby.code);
@@ -95,7 +107,15 @@ const actions = {
   addBot: () => send({ t: 'addbot' }),
   botLevel: (nick, n) => send({ t: 'level', nick, n }),
   removeBot: (nick) => send({ t: 'delbot', nick }),
-  editSize: () => store.set({ editSize: true }),
+  // Pages : pseudo, menu, nombre de joueurs (premier joueur seulement), salle d'attente.
+  back: () => {
+    const { lobby, me } = store.get();
+    const page = viewOf(store.get());
+    if (page === 'menu') store.set({ page: 'nick', error: '' });
+    else if (page === 'lobby' && lobby.host === me) store.set({ editSize: true });
+    else if (lobby.size) actions.askQuit('menu'); // ce retour fait quitter une partie déjà prête
+    else actions.leave();
+  },
   boardReady: (el) => { board = createBoard(el, startInfo); },
   boardGone: () => { board?.destroy(); board = null; },
 };
@@ -150,10 +170,10 @@ const handlers = {
     drop();
     store.set({ page: 'offline', replaced: true });
   },
-  away({ id, away }) {
+  away({ id, away, quit }) {
     const { nicks, hud } = store.get();
     const text = away
-      ? `${nicks[id]} est déconnecté${hud[id] === 'éliminé' ? '' : ' : une IA prend sa place'}`
+      ? `${nicks[id]} ${quit ? 'a quitté la partie' : 'est déconnecté'}${hud[id] === 'éliminé' ? '' : ' : une IA prend sa place'}`
       : `${nicks[id]} est de retour`;
     store.set((s) => ({
       away: s.away.map((a, i) => (i === id ? away : a)),
@@ -164,16 +184,20 @@ const handlers = {
     noticeTimer = setTimeout(() => store.set({ notice: '' }), 4000);
   },
   // Le menu arrive après le pseudo, puis chaque fois que l'on quitte une partie.
-  menu(m) { resetClock(); store.set({ page: 'menu', rooms: m.rooms, lobby: null, editSize: false, error: '', chat: [] }); },
+  menu(m) {
+    resetClock();
+    store.set({ page: afterLeave, rooms: m.rooms, lobby: null, editSize: false, quitting: '', notice: '', error: '', chat: [] });
+    afterLeave = 'menu';
+  },
   rooms(m) { store.set({ rooms: m.rooms }); },
   error(m) { store.set({ error: m.text }); },
   chat({ from, text }) {
-    store.set((s) => ({ chat: [...s.chat, { id: nextChatId++, from, text }].slice(-100) }));
+    store.set((s) => ({ chat: [...s.chat, { id: nextChatId++, from, robot: robotOf(s, from), text }].slice(-100) }));
   },
   lobby(m) {
     if (!store.get().me) return;
     store.set({ page: 'lobby', lobby: m });
-    if (isLocked(m)) store.set({ editSize: false }); // l'écran du nombre de joueurs se ferme
+    if (isLocked(m)) store.set({ editSize: false, quitting: '' }); // ces écrans se ferment
     runClock(m);
   },
   start(m) {
@@ -241,9 +265,9 @@ function moveRobot(dir) {
   if (focused) focused.children[next].focus();
 }
 
-// Menu et nombre de joueurs : les flèches passent d'un bouton à l'autre.
+// Menu, nombre de joueurs et confirmation : les flèches passent d'un bouton à l'autre.
 function moveFocus(dir) {
-  const buttons = [...document.querySelectorAll('.menu button, .sizes button:enabled')];
+  const buttons = [...document.querySelectorAll(store.get().quitting ? '.quit-dialog button' : '.menu button, .sizes button:enabled')];
   const step = dir === 'right' || dir === 'down' ? 1 : -1;
   const i = Math.max(0, buttons.indexOf(document.activeElement));
   buttons[(i + step + buttons.length) % buttons.length]?.focus();
@@ -252,6 +276,7 @@ function moveFocus(dir) {
 listenKeys({
   onDir: (d) => {
     if (board) send({ t: 'dir', d });
+    else if (store.get().quitting) { if (d) moveFocus(d); }
     else if (d && viewOf(store.get()) === 'lobby') moveRobot(d);
     else if (d && ['menu', 'size'].includes(viewOf(store.get()))) moveFocus(d);
   },
@@ -262,6 +287,7 @@ listenKeys({
   },
 });
 
+listen('keydown.esc', () => store.get().quitting && actions.stay());
 listenChatKeys();
 listenHomeKey(actions.start);
 mount(document.getElementById('app'), (state) => App(state, actions), store);

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math/rand"
 	"regexp"
 	"strings"
 	"testing"
@@ -96,6 +97,7 @@ func TestEnterWithCode(t *testing.T) {
 	if bob.room != nil || !strings.Contains(received(bob), "Aucune partie avec ce code") {
 		t.Fatal("code inconnu : message attendu")
 	}
+	bob.lastTry = time.Time{}
 	s.handle(message{from: bob, T: "enter", Text: " " + strings.ToLower(room.code) + " "})
 	if bob.room != room {
 		t.Fatal("le code doit marcher en minuscules et avec des espaces")
@@ -343,5 +345,102 @@ func TestNoQuitDuringCountdown(t *testing.T) {
 	s.handle(message{from: bob, T: "leave"})
 	if bob.room != room || room.phase != "ready" {
 		t.Fatal("on ne quitte pas pendant le décompte")
+	}
+}
+
+func TestCodesCannotBeTriedInARow(t *testing.T) {
+	s := testServer()
+	room, c := create(s, visitor(s, "Ana"), 0, 2), visitor(s, "Bob")
+	s.handle(message{from: c, T: "enter", Text: "AAAA?"})
+	s.handle(message{from: c, T: "enter", Text: room.code})
+	if c.room != nil {
+		t.Fatal("deux essais de suite : le second doit attendre")
+	}
+}
+
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{
+		"  Zoé  ":                   "Zoé",
+		"Ze\u0301":                  "Ze\u0301",
+		"A\u200bn\u200ea":           "Ana",
+		"x\u202Egnp":                "xgnp",
+		"a\nb\tc\x00":               "a b c",
+		"e\u0301\u0301\u0301\u0301": "e\u0301\u0301",
+		"\u200b\u200b":              "",
+		"<b>😀</b>":                  "<b>😀</b>", // affiché comme du texte, jamais comme du HTML
+	} {
+		if got := clean(in, 20); got != want {
+			t.Errorf("clean(%q) = %q, attendu %q", in, got, want)
+		}
+	}
+}
+
+func TestPace(t *testing.T) {
+	var p pace
+	now := time.Now()
+	for i := 0; i < 80; i++ {
+		if p.next(now) > 0 {
+			t.Fatalf("message %d ralenti : la réserve est de 80", i)
+		}
+	}
+	if p.next(now) <= 0 {
+		t.Fatal("au-delà, il faut ralentir")
+	}
+	if p.next(now.Add(5*time.Second)) > 0 {
+		t.Fatal("la réserve se reconstitue")
+	}
+}
+
+// Des messages quelconques, dans n'importe quel ordre, ne doivent jamais faire planter le serveur.
+func TestRandomMessages(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	types := strings.Fields("join create enter leave resume chat robot ready addbot delbot level size dir bomb ??")
+	texts := []string{"", "Ana", "IA Boulon", "up", "left", "zzz", "\u202e", strings.Repeat("é", 500)}
+	for round := 0; round < 40; round++ {
+		s := testServer()
+		cs := []*client{}
+		for i := 0; i < 6; i++ {
+			cs = append(cs, visitor(s, ""))
+		}
+		for i := 0; i < 1500; i++ {
+			n := rnd.Intn(len(cs))
+			c := cs[n]
+			if rnd.Intn(60) == 0 {
+				s.drop(c)
+				cs[n] = visitor(s, "")
+				continue
+			}
+			text := texts[rnd.Intn(len(texts))]
+			if rnd.Intn(3) == 0 {
+				for code := range s.rooms {
+					text = code
+				}
+			}
+			c.lastTry = time.Time{}
+			s.handle(message{
+				from: c, T: types[rnd.Intn(len(types))], Nick: texts[rnd.Intn(len(texts))], Text: text, D: text,
+				N:     []int{-1 << 62, -1, 0, 1, 2, 3, 4, 7, 8, 1 << 62}[rnd.Intn(10)],
+				Token: cs[rnd.Intn(len(cs))].token, Tokens: []string{"", cs[rnd.Intn(len(cs))].token},
+			})
+			for _, c := range cs {
+				if !s.clients[c] { // « resume » a pu remplacer cette connexion
+					continue
+				}
+				received(c)
+			}
+			for i := range cs {
+				if !s.clients[cs[i]] {
+					cs[i] = visitor(s, "")
+				}
+			}
+			for _, room := range s.rooms {
+				if rnd.Intn(20) == 0 {
+					room.deadline = time.Time{}
+				}
+				room.update(time.Now())
+				s.closeIfEmpty(room)
+			}
+			s.sendList()
+		}
 	}
 }

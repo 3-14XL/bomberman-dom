@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"explode/game"
@@ -18,8 +19,10 @@ import (
 )
 
 const (
-	maxRooms  = 50 // parties en même temps
+	maxRooms  = 50  // parties en même temps
+	maxConns  = 400 // connexions en même temps : 50 parties de 4, et autant de monde dans les menus
 	writeWait = 5 * time.Second
+	tryEvery  = 500 * time.Millisecond
 	pongWait  = 6 * time.Second // sans réponse pendant ce temps, le joueur est considéré comme déconnecté
 )
 
@@ -37,6 +40,7 @@ type client struct {
 	token    string    // secret du joueur, qui lui permet de reprendre sa place
 	limit    time.Time // fin du délai pour valider son robot
 	lastChat time.Time
+	lastTry  time.Time // dernier code de partie essayé
 }
 
 type message struct {
@@ -60,6 +64,7 @@ type server struct {
 
 	clients  map[*client]bool
 	rooms    map[string]*hub // code -> salle
+	conns    atomic.Int32    // connexions ouvertes, modifié par serveWS
 	lastList []byte          // dernière liste publique envoyée, pour ne rien renvoyer d'identique
 }
 
@@ -182,6 +187,12 @@ func (s *server) createRoom(c *client, public bool) {
 }
 
 func (s *server) enterRoom(c *client, code string) {
+	if time.Since(c.lastTry) < tryEvery { // empêche de deviner un code en les essayant tous
+		c.sendError("Attends un instant avant de réessayer.")
+		return
+	}
+	c.lastTry = time.Now()
+
 	room := s.rooms[strings.ToUpper(clean(code, 5))]
 	if room == nil {
 		c.sendError("Aucune partie avec ce code.")
@@ -316,6 +327,12 @@ func (c *client) push(data []byte) {
 var upgrader = websocket.Upgrader{}
 
 func (s *server) serveWS(w http.ResponseWriter, r *http.Request) {
+	defer s.conns.Add(-1)
+	if s.conns.Add(1) > maxConns {
+		http.Error(w, "Serveur complet, réessaie plus tard.", http.StatusServiceUnavailable)
+		return
+	}
+
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -333,7 +350,9 @@ func (c *client) readLoop(s *server) {
 	c.conn.SetReadLimit(2048)
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error { return c.conn.SetReadDeadline(time.Now().Add(pongWait)) })
+	var pace pace
 	for {
+		time.Sleep(pace.next(time.Now()))
 		_, data, err := c.conn.ReadMessage()
 		if err != nil {
 			return
@@ -345,6 +364,20 @@ func (c *client) readLoop(s *server) {
 			s.in <- m
 		}
 	}
+}
+
+// pace limite un client à 40 messages par seconde, avec une réserve de 2 s. Au-delà, on lit plus lentement
+// au lieu d'ignorer des messages : un joueur qui relâche une touche ne reste jamais bloqué.
+type pace struct{ due time.Time }
+
+func (p *pace) next(now time.Time) time.Duration {
+	const every, reserve = time.Second / 40, 2 * time.Second
+	if oldest := now.Add(-reserve); p.due.Before(oldest) {
+		p.due = oldest
+	}
+	p.due = p.due.Add(every)
+
+	return p.due.Sub(now) // négatif : aucune attente
 }
 
 func (c *client) writeLoop() {

@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"time"
+	"unicode"
 
 	"explode/game"
 )
@@ -609,7 +610,25 @@ func orEmpty(b []*game.Bomb) []*game.Bomb {
 	return b
 }
 
+// clean limite un texte et retire ce qui ne se voit pas ou déforme l'affichage des autres : caractères de
+// contrôle, invisibles, sens d'écriture inversé, accents empilés.
 func clean(s string, max int) string {
+	marks := 0
+	s = strings.Map(func(c rune) rune {
+		if unicode.Is(unicode.M, c) {
+			marks++
+		} else {
+			marks = 0
+		}
+		if marks > 2 || !unicode.IsPrint(c) && !unicode.IsSpace(c) {
+			return -1
+		}
+		if unicode.IsSpace(c) {
+			return ' '
+		}
+		return c
+	}, s)
+
 	r := []rune(strings.TrimSpace(s))
 	if len(r) > max {
 		r = r[:max]

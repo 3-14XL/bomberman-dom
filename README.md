@@ -14,6 +14,8 @@ Ouvrir <http://localhost:8080> dans deux fenêtres. Pour tester sans attendre :
 go run . -wait 2s -countdown 1s
 ```
 
+En ligne, le port vient de la variable d'environnement `PORT` si l'hébergeur la définit.
+
 Commandes : flèches ou ZQSD, Espace pour poser une bombe, Entrée pour le chat.
 
 L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du pseudo, puis au menu :
@@ -62,6 +64,14 @@ Un bonus non ramassé clignote au bout de 5 s et disparaît 2 s plus tard.
 
 À la création de la partie, le serveur tire un code de 5 caractères (lettres capitales et chiffres). Dans une
 partie privée, il s'affiche au-dessus du chat et un clic le copie ; une partie publique ne le montre pas.
+
+## Sécurité
+
+- Le serveur vérifie tout : le client n'envoie que ses touches et ses choix. Les textes ne sont jamais lus comme du HTML.
+- Limites : 400 connexions, 50 parties, 40 messages par seconde et par joueur, un code essayé toutes les 0,5 s.
+- Les WebSockets venant d'un autre site sont refusées, et les en-têtes HTTP (`secure`, dans `main.go`) bloquent les scripts
+  étrangers et l'affichage dans un cadre.
+- Aucune donnée n'est enregistrée : pseudos et messages disparaissent avec la partie.
 
 ## Déconnexion
 

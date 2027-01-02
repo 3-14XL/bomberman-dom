@@ -439,3 +439,80 @@ func TestRandomPlay(t *testing.T) {
 		}
 	}
 }
+
+func TestEliminatedRobotDropsItsItems(t *testing.T) {
+	far := map[int]bool{}
+	for seed := int64(0); seed < 30; seed++ {
+		g := arena()
+		g.rnd.Seed(seed)
+		p := g.Players[0]
+		p.X, p.Y = 7, 5
+		for _, item := range []byte("bbfskt") {
+			g.set(p.cell(), item)
+			g.pickup(p)
+		}
+		p.Lives = 2
+		g.set(p.cell(), ItemH)
+		g.pickup(p)
+		g.Changes()
+
+		hurt := func() {
+			g.flames[p.cell()] = g.Tick + 10
+			p.invuln = 0
+			g.damage()
+		}
+		hurt()
+		hurt()
+		if len(g.items) != 0 {
+			t.Fatal("rien ne tombe tant qu'il reste une vie")
+		}
+		hurt()
+
+		found := map[byte]int{}
+		for c, end := range g.items {
+			found[g.at(c)]++
+			if _, hot := g.flames[c]; hot || end != g.Tick+itemTicks {
+				t.Fatal("un bonus tombe hors des flammes, avec sa durée normale")
+			}
+			far[abs(c.x-7)+abs(c.y-5)] = true
+		}
+		if found['b'] != 2 || found['f'] != 1 || found['s'] != 1 || found['k'] != 1 || found['t'] != 1 || found['h'] != 1 {
+			t.Fatalf("bonus relâchés : %v", found)
+		}
+		n := 0
+		for _, c := range g.Changes() {
+			if c.F == 5*W+7 {
+				n++
+			}
+		}
+		if n != 7 {
+			t.Fatalf("%d bonus annoncés au client, attendu 7", n)
+		}
+		g.damage()
+		if len(g.items) != 7 {
+			t.Fatal("les bonus ne tombent qu'une fois")
+		}
+	}
+	if len(far) < 4 {
+		t.Fatalf("distances trop peu variées : %v", far)
+	}
+}
+
+func TestDropWithoutRoom(t *testing.T) {
+	g := arena()
+	for y := range g.grid {
+		for x := range g.grid[y] {
+			if g.grid[y][x] == Empty {
+				g.grid[y][x] = Block
+			}
+		}
+	}
+	g.grid[1][1], g.grid[1][2] = Empty, Empty
+	g.flames[cell{1, 1}] = g.Tick + 10
+	p := g.Players[0]
+	p.Lives, p.bag = 1, []byte("bfs")
+	g.damage()
+	if len(g.items) != 1 || g.grid[1][2] != ItemB {
+		t.Fatal("une seule case libre : un seul bonus")
+	}
+}

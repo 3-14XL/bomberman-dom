@@ -5,6 +5,7 @@ package game
 import (
 	"math"
 	"math/rand"
+	"sort"
 )
 
 const (
@@ -27,6 +28,8 @@ const (
 
 	itemTicks  = 7 * TickRate // un bonus non ramassé disparaît au bout de 7 s
 	itemWarnAt = 2 * TickRate // il clignote pendant les 2 dernières secondes
+
+	dropSpread = 4.0 // cases : plus c'est grand, plus les bonus d'un robot éliminé s'éparpillent
 
 	blockChance = 0.75
 	dropChance  = 0.35
@@ -69,6 +72,7 @@ type Player struct {
 	stun     int
 	lock     int // immobile pendant un lancer
 	actTicks int
+	bag      []byte // bonus ramassés, relâchés à l'élimination
 }
 
 type Bomb struct {
@@ -98,6 +102,7 @@ type Game struct {
 	burning map[cell]int
 	items   map[cell]int // bonus visible -> tick de disparition
 	changed map[cell]bool
+	dropped map[cell]cell   // bonus relâchés depuis le dernier Changes -> case du robot éliminé
 	blown   map[cell]string // caisses touchées depuis le dernier Changes -> sens de la flamme
 	nextID  int
 	bots    map[int]*bot // joueurs contrôlés par l'ordinateur
@@ -113,8 +118,8 @@ var dirs = map[string]cell{"up": {0, -1}, "down": {0, 1}, "left": {-1, 0}, "righ
 func New(players int, seed int64) *Game {
 	g := &Game{
 		flames: map[cell]int{}, burning: map[cell]int{}, items: map[cell]int{}, changed: map[cell]bool{},
-		blown: map[cell]string{},
-		rnd:   rand.New(rand.NewSource(seed)),
+		blown: map[cell]string{}, dropped: map[cell]cell{},
+		rnd: rand.New(rand.NewSource(seed)),
 	}
 	for y := 0; y < H; y++ {
 		for x := 0; x < W; x++ {
@@ -272,7 +277,8 @@ func (g *Game) solid(c cell) bool {
 
 func (g *Game) pickup(p *Player) {
 	c := p.cell()
-	switch g.grid[c.y][c.x] {
+	item := g.at(c)
+	switch item {
 	case ItemB:
 		p.Bombs = min(p.Bombs+1, MaxBombs)
 	case ItemF:
@@ -297,7 +303,36 @@ func (g *Game) pickup(p *Player) {
 	default:
 		return
 	}
+	p.bag = append(p.bag, item)
 	g.set(c, Empty)
+}
+
+// dropBag éparpille les bonus d'un robot éliminé sur des cases libres, plus ou moins loin autour de lui.
+// S'il n'y a pas assez de cases libres, les derniers sont perdus.
+func (g *Game) dropBag(p *Player) {
+	type spot struct {
+		cell
+		rank float64 // distance, brouillée par le hasard
+	}
+	from := p.cell()
+	var spots []spot
+	for i := 0; i < W*H; i++ {
+		c := cell{i % W, i / W}
+		_, hot := g.flames[c]
+		if g.at(c) == Empty && !hot && !g.bombBlocks(c) && len(g.robotsOn(c)) == 0 {
+			far := math.Hypot(float64(c.x-from.x), float64(c.y-from.y))
+			spots = append(spots, spot{c, far + dropSpread*g.rnd.Float64()})
+		}
+	}
+	sort.Slice(spots, func(i, j int) bool { return spots[i].rank < spots[j].rank })
+
+	for i, item := range p.bag[:min(len(p.bag), len(spots))] {
+		c := spots[i].cell
+		g.set(c, item)
+		g.items[c] = g.Tick + itemTicks
+		g.dropped[c] = from
+	}
+	p.bag = nil
 }
 
 // useBomb pose une bombe, ou lance celle qui est déjà sous le joueur s'il a le bonus.
@@ -387,6 +422,9 @@ func (g *Game) damage() {
 		if _, hit := g.flames[p.cell()]; hit && p.Lives > 0 && p.invuln == 0 {
 			p.Lives--
 			p.invuln = invulnTicks
+			if p.Lives == 0 {
+				g.dropBag(p)
+			}
 		}
 		p.Safe = p.invuln > 0
 	}
@@ -421,6 +459,7 @@ type Change struct {
 	T string `json:"t"`
 	D string `json:"d,omitempty"` // sens dans lequel une caisse vole en débris
 	O bool   `json:"o,omitempty"` // bonus sur le point de disparaître
+	F int    `json:"f,omitempty"` // bonus relâché : index de la case d'où il vient (jamais 0, qui est une pierre)
 }
 
 // Changes renvoie les cases modifiées depuis le dernier appel.
@@ -428,13 +467,18 @@ func (g *Game) Changes() []Change {
 	out := []Change{}
 	for c := range g.changed {
 		end, isItem := g.items[c]
+		from := 0
+		if f, ok := g.dropped[c]; ok {
+			from = f.y*W + f.x
+		}
 		out = append(out, Change{
 			I: c.y*W + c.x, T: string(rune(g.grid[c.y][c.x])),
-			D: g.blown[c], O: isItem && end-g.Tick <= itemWarnAt,
+			D: g.blown[c], O: isItem && end-g.Tick <= itemWarnAt, F: from,
 		})
 	}
 	clear(g.changed)
 	clear(g.blown)
+	clear(g.dropped)
 	return out
 }
 

@@ -97,8 +97,12 @@ export function createBoard(root, { w, h, rate, tiles, nicks, robots, you }) {
 
   // Changements ponctuels : appliqués une fois, quand leur tick est affiché.
   function apply(s) {
-    for (const { i, t, d, o } of s.tiles) {
-      cells[i].className = `tile ${TILE_CLASS[t]}${o ? ' old' : ''}`; // old : bonus qui va disparaître
+    for (const { i, t, d, o, f } of s.tiles) {
+      cells[i].className = `tile ${TILE_CLASS[t]}${o ? ' old' : ''}${f ? ' dropped' : ''}`; // old : bonus qui va disparaître
+      if (f) { // bonus relâché : il vole depuis la case du robot éliminé
+        cells[i].style.setProperty('--dx', `${(f % w - i % w) * size}px`);
+        cells[i].style.setProperty('--dy', `${(Math.floor(f / w) - Math.floor(i / w)) * size}px`);
+      }
       if (d) blowUp(i, d);
     }
 

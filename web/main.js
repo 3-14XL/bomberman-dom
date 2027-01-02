@@ -190,7 +190,8 @@ const handlers = {
     afterLeave = 'menu';
   },
   rooms(m) { store.set({ rooms: m.rooms }); },
-  error(m) { store.set({ error: m.text }); },
+  // Hors ligne, l'erreur vient du retour automatique : notre pseudo a été pris entre-temps.
+  error(m) { store.set((s) => ({ error: m.text, page: s.page === 'offline' ? 'nick' : s.page })); },
   chat({ from, text }) {
     store.set((s) => ({ chat: [...s.chat, { id: nextChatId++, from, robot: robotOf(s, from), text }].slice(-100) }));
   },

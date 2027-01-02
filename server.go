@@ -137,15 +137,43 @@ func (s *server) handle(m message) {
 }
 
 func (s *server) chooseNick(c *client, nick string) {
-	nick = clean(nick, 12)
+	nick = strings.Join(strings.Fields(clean(nick, 12)), " ") // deux espaces de suite s'affichent comme un seul
 	if nick == "" {
 		c.sendError("Choisis un pseudo.")
+		return
+	}
+	if s.nickUsed(nick, c) {
+		c.sendError("Ce pseudo est déjà pris, choisis-en un autre.")
 		return
 	}
 
 	c.nick, c.token = nick, newToken()
 	c.sendJSON(map[string]any{"t": "joined", "nick": nick, "token": c.token})
 	s.sendMenu(c)
+}
+
+// nickUsed : un pseudo est réservé tant que son joueur est connecté, ou peut encore revenir dans sa partie.
+// Les noms des IA ne sont jamais disponibles.
+func (s *server) nickUsed(nick string, except *client) bool {
+	for c := range s.clients {
+		if c != except && strings.EqualFold(c.nick, nick) {
+			return true
+		}
+	}
+	for _, room := range s.rooms {
+		for _, p := range room.players {
+			if p.away && p.token != "" && strings.EqualFold(p.nick, nick) {
+				return true
+			}
+		}
+	}
+	for _, name := range botNames {
+		if strings.EqualFold(name, nick) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // resume rend sa place à un joueur déconnecté en pleine partie.

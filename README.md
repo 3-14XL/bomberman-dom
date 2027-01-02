@@ -24,6 +24,9 @@ L'écran d'accueil s'ouvre en premier : Espace (ou un clic) mène au choix du ps
 - **Créer une partie privée** : elle n'est pas dans la liste, il faut son code pour entrer.
 - **Rejoindre une partie** : avec son code, ou en cliquant dans la liste des parties publiques.
 
+Un pseudo est unique parmi les joueurs connectés, sans tenir compte des majuscules. Il se libère quand le joueur quitte le
+site, ou à la fin de la partie s'il a été déconnecté en jeu.
+
 Plusieurs parties peuvent se jouer en même temps. Une partie disparaît quand son dernier joueur la quitte.
 
 Le bouton « < », à gauche du logo, ramène à la page précédente, sauf pendant le décompte et la partie. Le premier

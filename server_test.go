@@ -108,16 +108,34 @@ func TestEnterWithCode(t *testing.T) {
 	}
 }
 
-func TestSameNickInTwoRooms(t *testing.T) {
+func TestNicksAreUnique(t *testing.T) {
 	s := testServer()
-	a, b := visitor(s, "Ana"), visitor(s, "ana")
-	room := create(s, a, 1, 3)
-	s.handle(message{from: b, T: "enter", Text: room.code})
-	if b.room != nil {
-		t.Fatal("même pseudo refusé dans la même partie")
+	room, _, bob := playing(s) // Ana et Bob
+	for _, nick := range []string{"Bob", " bOB ", "IA Boulon", "ia  turbo"} {
+		c := visitor(s, nick)
+		if c.nick != "" || !strings.Contains(received(c), "déjà pris") {
+			t.Fatalf("%q doit être refusé", nick)
+		}
+		s.handle(message{from: c, T: "join", Nick: "Zoé"})
+		if c.nick != "Zoé" {
+			t.Fatal("un autre pseudo doit passer ensuite")
+		}
+		s.handle(message{from: c, T: "join", Nick: "zoé"})
+		if c.nick != "zoé" {
+			t.Fatal("on peut reprendre son propre pseudo")
+		}
+		s.drop(c) // Zoé redevient libre
 	}
-	if create(s, b, 1, 3) == nil {
-		t.Fatal("mais accepté dans une autre")
+
+	s.drop(bob)
+	if visitor(s, "Bob").nick != "" {
+		t.Fatal("Bob peut revenir dans sa partie : son pseudo reste réservé")
+	}
+	room.game.Kill(1)
+	room.update(time.Now())
+	pass(room, endDelay)
+	if visitor(s, "Bob").nick != "Bob" {
+		t.Fatal("après la partie, le pseudo de Bob est libre")
 	}
 }
 
